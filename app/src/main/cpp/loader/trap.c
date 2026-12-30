@@ -274,6 +274,49 @@ static const unsigned int kTrapNrs[] = {
 #ifdef __NR_execveat
     __NR_execveat,
 #endif
+    /* Path translation set (manual mode TRAP, see handle_path_*). */
+#ifdef __NR_openat
+    __NR_openat,
+#endif
+#ifdef __NR_openat2
+    __NR_openat2,
+#endif
+#ifdef __NR_readlinkat
+    __NR_readlinkat,
+#endif
+#ifdef __NR_newfstatat
+    __NR_newfstatat,
+#endif
+#ifdef __NR_statx
+    __NR_statx,
+#endif
+#ifdef __NR_faccessat
+    __NR_faccessat,
+#endif
+#ifdef __NR_faccessat2
+    __NR_faccessat2,
+#endif
+#ifdef __NR_unlinkat
+    __NR_unlinkat,
+#endif
+#ifdef __NR_mkdirat
+    __NR_mkdirat,
+#endif
+#ifdef __NR_mknodat
+    __NR_mknodat,
+#endif
+    /* readlinkat IS trapped like the rest (replay). The earlier
+     * "loader cannot load itself" failure traced to a scratch-buffer
+     * aliasing bug in reexec, not to readlinkat replay itself. */
+#ifdef __NR_linkat
+    __NR_linkat,
+#endif
+#ifdef __NR_renameat2
+    __NR_renameat2,
+#endif
+#ifdef __NR_symlinkat
+    __NR_symlinkat,
+#endif
 };
 
 /* ------------------------------------------------------------------ */
@@ -314,7 +357,9 @@ static uint64_t g_sigmask_scratch; /* kernel sigset: 64 signals = 8 bytes */
  * the filter sentinel ALLOWs execve/execveat whose path arg points
  * here (see build_filter). Handler-only, single-threaded at trap
  * time (SIGSYS blocked during handling), so no locking. */
-static char g_pt_scratch[1024];
+static char g_pt_scratch[4096];
+static char g_pt_scratch2[4096]; /* second path (linkat/renameat2) */
+static char g_pt_dirbuf[4096];   /* readlink scratch for dirfd resolve */
 static volatile sig_atomic_t t_replay_restart;
 
 /* Layout-identical copy of manualmap/pathtrap.h's
@@ -341,6 +386,13 @@ int arch_manual_reexec_guest(const char *host_target,
                              char *const *guest_envp, const char *rootfs,
                              int keep_fd, unsigned int fake_euid,
                              unsigned int fake_egid) __attribute__((weak));
+int arch_path_openat_resolve(int dirfd, const char *guest_path,
+                             const struct arch_guest_path_cfg_pt *cfg,
+                             long (*readlink_fn)(void *, const char *,
+                                                 char *, size_t),
+                             void *readlink_ctx, char *out, size_t cap,
+                             char *dirbuf, size_t dirbuf_cap)
+    __attribute__((weak));
 
 /* Normal-context only (parent, pre-fork): cache the guest rootfs
  * host path for path translation. Bounded copy, no allocation. */
@@ -1271,6 +1323,173 @@ long arch_trap_default_answer(unsigned long nr) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Path-syscall translation (manual mode): openat/openat2/statx/...   */
+/* arguments are rewritten via pathtrap (arch_path_openat_resolve)    */
+/* into g_pt_scratch and the syscall is restarted (pc -= 4); the     */
+/* filter sentinel ALLOWs the replay (path arg == &g_pt_scratch).     */
+/* Unresolvable dirfds fall back to replaying the original pair.      */
+/* ------------------------------------------------------------------ */
+static long pt_readlink_cb(void *ctx, const char *linkpath, char *buf,
+                           size_t cap) {
+    (void)ctx;
+#ifdef __NR_readlink
+    return arch_raw_syscall6(__NR_readlink, (long)(uintptr_t)linkpath,
+                             (long)(uintptr_t)buf, (long)cap, 0, 0, 0);
+#else
+    return arch_raw_syscall6(267 /* aarch64 __NR_readlink */,
+                             (long)(uintptr_t)linkpath,
+                             (long)(uintptr_t)buf, (long)cap, 0, 0, 0);
+#endif
+}
+
+/* Bounded copy guest -> stack buffer; -1 when truncated. */
+static int pt_copy_guest(char *dst, size_t cap, const char *src) {
+    size_t n = 0;
+    while (n < cap - 1 && src[n] != '\0') {
+        dst[n] = src[n];
+        n++;
+    }
+    if (src[n] != '\0') return -1;
+    dst[n] = '\0';
+    return 0;
+}
+
+static void pt_copy_to_scratch(char *scratch, size_t cap, const char *s) {
+    size_t n = 0;
+    while (n < cap - 1 && s[n] != '\0') {
+        scratch[n] = s[n];
+        n++;
+    }
+    scratch[n] = '\0';
+}
+
+/* Resolve one (dirfd, path) pair into `out` (a scratch buffer).
+ * Returns 1 on success (out holds absolute host path), 0 to fall
+ * back to the original pair. `guest` is our bounded copy. */
+static int pt_resolve_one(int dirfd, const char *guest, char *out,
+                          size_t cap) {
+    if (!g_pt_cfg.rootfs || !arch_path_openat_resolve) return 0;
+    int rc = arch_path_openat_resolve(dirfd, guest, &g_pt_cfg,
+                                      pt_readlink_cb, NULL, out, cap,
+                                      g_pt_dirbuf, sizeof(g_pt_dirbuf));
+    return rc == 0 ? 1 : 0;
+}
+
+/* (dirfd=a0, path=a1) syscalls: openat, openat2, newfstatat, statx,
+ * faccessat(2), unlinkat, mkdirat, mknodat, readlinkat. */
+static long handle_path_single(unsigned long long a[6], ucontext_t *uc) {
+    const char *path = (const char *)(uintptr_t)a[1];
+    if (!path) return -EFAULT;
+    int dirfd = (int)a[0];
+    char guest[2048];
+    if (pt_copy_guest(guest, sizeof(guest), path) != 0) {
+        return -ENAMETOOLONG;
+    }
+    int relative = guest[0] != '/';
+    int resolved = pt_resolve_one(dirfd, guest, g_pt_scratch,
+                                  sizeof(g_pt_scratch));
+    if ((int)g_log_fd >= 0) {
+        char b[4400];
+        size_t pos = 0;
+        buf_adds(b, &pos, sizeof(b), "archbox-path dirfd=");
+        buf_add_i64(b, &pos, sizeof(b), dirfd);
+        buf_adds(b, &pos, sizeof(b), " guest=");
+        buf_adds(b, &pos, sizeof(b), guest);
+        buf_adds(b, &pos, sizeof(b), " resolved=");
+        buf_add_i64(b, &pos, sizeof(b), resolved);
+        buf_adds(b, &pos, sizeof(b), " out=");
+        buf_adds(b, &pos, sizeof(b), resolved ? g_pt_scratch : guest);
+        buf_adds(b, &pos, sizeof(b), "\n");
+        write_all((int)g_log_fd, b, pos);
+    }
+    if (resolved) {
+        if (uc) {
+            uc->uc_mcontext.regs[1] =
+                (unsigned long long)(uintptr_t)g_pt_scratch;
+            if (relative) {
+                uc->uc_mcontext.regs[0] =
+                    (unsigned long long)(uintptr_t)(-100); /* AT_FDCWD */
+            }
+        }
+    } else {
+        pt_copy_to_scratch(g_pt_scratch, sizeof(g_pt_scratch), guest);
+        if (uc) {
+            uc->uc_mcontext.regs[1] =
+                (unsigned long long)(uintptr_t)g_pt_scratch;
+        }
+    }
+    t_replay_restart = 1;
+    return 0;
+}
+
+/* Two-path syscalls: linkat (a0,a1,a2,a3), renameat2 (a0,a1,a2,a3). */
+static long handle_path_double(unsigned long long a[6], ucontext_t *uc) {
+    const char *p1 = (const char *)(uintptr_t)a[1];
+    const char *p2 = (const char *)(uintptr_t)a[3];
+    if (!p1 || !p2) return -EFAULT;
+    int dirfd1 = (int)a[0];
+    int dirfd2 = (int)a[2];
+    char g1[2048];
+    char g2[2048];
+    if (pt_copy_guest(g1, sizeof(g1), p1) != 0 ||
+        pt_copy_guest(g2, sizeof(g2), p2) != 0) {
+        return -ENAMETOOLONG;
+    }
+    int ok1 = pt_resolve_one(dirfd1, g1, g_pt_scratch, sizeof(g_pt_scratch));
+    int ok2 = 0;
+    if (ok1) {
+        ok2 = pt_resolve_one(dirfd2, g2, g_pt_scratch2,
+                             sizeof(g_pt_scratch2));
+    }
+    if (!ok1 || !ok2) {
+        pt_copy_to_scratch(g_pt_scratch, sizeof(g_pt_scratch), g1);
+        pt_copy_to_scratch(g_pt_scratch2, sizeof(g_pt_scratch2), g2);
+    }
+    if (uc) {
+        uc->uc_mcontext.regs[1] =
+            (unsigned long long)(uintptr_t)g_pt_scratch;
+        uc->uc_mcontext.regs[3] =
+            (unsigned long long)(uintptr_t)g_pt_scratch2;
+        if (ok1 && g1[0] != '/') {
+            uc->uc_mcontext.regs[0] =
+                (unsigned long long)(uintptr_t)(-100);
+        }
+        if (ok2 && g2[0] != '/') {
+            uc->uc_mcontext.regs[2] =
+                (unsigned long long)(uintptr_t)(-100);
+        }
+    }
+    t_replay_restart = 1;
+    return 0;
+}
+
+/* symlinkat: target=a1 (stored verbatim by the kernel, untouched),
+ * dirfd=a0, linkpath=a2 (translated). */
+static long handle_symlinkat(unsigned long long a[6], ucontext_t *uc) {
+    const char *path = (const char *)(uintptr_t)a[2];
+    if (!path) return -EFAULT;
+    int dirfd = (int)a[0];
+    char guest[2048];
+    if (pt_copy_guest(guest, sizeof(guest), path) != 0) {
+        return -ENAMETOOLONG;
+    }
+    int relative = guest[0] != '/';
+    if (!pt_resolve_one(dirfd, guest, g_pt_scratch, sizeof(g_pt_scratch))) {
+        pt_copy_to_scratch(g_pt_scratch, sizeof(g_pt_scratch), guest);
+    }
+    if (uc) {
+        uc->uc_mcontext.regs[2] =
+            (unsigned long long)(uintptr_t)g_pt_scratch;
+        if (relative) {
+            uc->uc_mcontext.regs[0] =
+                (unsigned long long)(uintptr_t)(-100);
+        }
+    }
+    t_replay_restart = 1;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* execve/execveat interception (manual mode): guest-absolute paths   */
 /* are translated into the rootfs and the target is re-launched in-   */
 /* process via arch_manual_reexec_guest (ld.so-direct), because a    */
@@ -1453,6 +1672,58 @@ __attribute__((used)) static void arch_sigsys_handler_body(int sig,
     } else if (nr == __NR_rt_sigprocmask) {
         ret = handle_rt_sigprocmask(a);
 #endif
+#ifdef __NR_openat
+    } else if (nr == __NR_openat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_openat2
+    } else if (nr == __NR_openat2) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_newfstatat
+    } else if (nr == __NR_newfstatat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_statx
+    } else if (nr == __NR_statx) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_faccessat
+    } else if (nr == __NR_faccessat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_faccessat2
+    } else if (nr == __NR_faccessat2) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_unlinkat
+    } else if (nr == __NR_unlinkat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_mkdirat
+    } else if (nr == __NR_mkdirat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_mknodat
+    } else if (nr == __NR_mknodat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_readlinkat
+    } else if (nr == __NR_readlinkat) {
+        ret = handle_path_single(a, uc);
+#endif
+#ifdef __NR_linkat
+    } else if (nr == __NR_linkat) {
+        ret = handle_path_double(a, uc);
+#endif
+#ifdef __NR_renameat2
+    } else if (nr == __NR_renameat2) {
+        ret = handle_path_double(a, uc);
+#endif
+#ifdef __NR_symlinkat
+    } else if (nr == __NR_symlinkat) {
+        ret = handle_symlinkat(a, uc);
+#endif
 #ifdef __NR_execve
     } else if (nr == __NR_execve) {
         ret = handle_execve(a, 0, uc);
@@ -1577,7 +1848,7 @@ static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
 /* are emitted (install-time, mutable array), so each special block   */
 /* only has to name its target label -- no hand-computed offsets.     */
 /* ------------------------------------------------------------------ */
-enum bf_label { LAB_SCAN = 0, LAB_ALLOW, LAB_TRAP, LAB_KILL, LAB_PM_SCRATCH, LAB_SA_NR, LAB_PM_NR, LAB_EX_NR, LAB_EXAT_NR, LAB_E_ENOSYS, LAB_E_EPERM, LAB_E_EINVAL, LAB_COUNT };
+enum bf_label { LAB_SCAN = 0, LAB_ALLOW, LAB_TRAP, LAB_KILL, LAB_PM_SCRATCH, LAB_SA_NR, LAB_PM_NR, LAB_EX_NR, LAB_EXAT_NR, LAB_PA_NR, LAB_PA2_NR, LAB_LK_NR, LAB_RN_NR, LAB_E_ENOSYS, LAB_E_EPERM, LAB_E_EINVAL, LAB_COUNT };
 struct bf_patch {
     size_t idx;
     int is_jf; /* 0 = jt field, 1 = jf field */
@@ -1601,7 +1872,8 @@ static void bf_record(struct bf_patch *patches, size_t *npatch, size_t cap,
 static size_t build_filter(struct sock_filter *f, size_t cap,
                            uintptr_t uname_scratch,
                            uintptr_t sigmask_scratch,
-                           uintptr_t pt_scratch) {
+                           uintptr_t pt_scratch,
+                           uintptr_t pt_scratch2) {
     const size_t n = sizeof(kTrapNrs) / sizeof(kTrapNrs[0]);
     /* Worst case: header(3: LD arch, JEQ arch, LD nr) + uname(5) +
      * sigaction special(6: LD nr + JEQ + 2x(LD+JEQ)) + sigprocmask
@@ -1624,10 +1896,14 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
 #ifdef __NR_execveat
     need += 5;
 #endif
+    /* Path sentinel blocks: unified arg1 block (4 + one JEQ per
+     * a1-path nr) + symlinkat (6) + linkat (10) + renameat2 (10).
+     * Overestimate is fine (cap check only). */
+    need += 48;
     if (cap < need) {
         return 0;
     }
-    struct bf_patch patches[128];
+    struct bf_patch patches[192];
     size_t npatch = 0;
     size_t labels[LAB_COUNT];
     for (int i = 0; i < LAB_COUNT; i++) {
@@ -1816,6 +2092,175 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
     bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
             (unsigned int)__NR_execveat);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_PA_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8 + 4); /* args[1] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_PA_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8); /* args[1] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 0, LAB_ALLOW);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_PA_NR);
+#endif
+
+    /* Unified arg1-path sentinel: arg1 == &g_pt_scratch AND nr in
+     * the (dirfd,path) set -> ALLOW (handler replay). Arg check
+     * first so non-matching syscalls skip the nr list in 2 jumps.
+     * A from previous blocks is an arg word: arg loads overwrite it,
+     * and the scan reloads nr anyway. */
+    labels[LAB_PA_NR] = i;
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8 + 4); /* args[1] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_PA2_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8); /* args[1] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_PA2_NR);
+    /* nr set: match -> ALLOW; fallthrough (jf=0) to next check.
+     * Nr is reloaded per check via LD? No: A currently holds
+     * args[1] lo. Reload nr once before the list. */
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            (uint32_t)offsetof(struct seccomp_data, nr));
+    {
+        static const int kPaNrs[] = {
+#ifdef __NR_openat
+            __NR_openat,
+#endif
+#ifdef __NR_openat2
+            __NR_openat2,
+#endif
+#ifdef __NR_readlinkat
+            __NR_readlinkat,
+#endif
+#ifdef __NR_newfstatat
+            __NR_newfstatat,
+#endif
+#ifdef __NR_statx
+            __NR_statx,
+#endif
+#ifdef __NR_faccessat
+            __NR_faccessat,
+#endif
+#ifdef __NR_faccessat2
+            __NR_faccessat2,
+#endif
+#ifdef __NR_unlinkat
+            __NR_unlinkat,
+#endif
+#ifdef __NR_mkdirat
+            __NR_mkdirat,
+#endif
+#ifdef __NR_mknodat
+            __NR_mknodat,
+#endif
+#ifdef __NR_execveat
+            __NR_execveat,
+#endif
+        };
+        for (size_t k = 0; k < sizeof(kPaNrs) / sizeof(kPaNrs[0]); k++) {
+            at = i;
+            bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0,
+                    0, (uint32_t)kPaNrs[k]);
+            bf_record(patches, &npatch,
+                      sizeof(patches) / sizeof(patches[0]), at, 0,
+                      LAB_ALLOW);
+        }
+    }
+
+    /* symlinkat sentinel: arg2 == &g_pt_scratch. */
+    labels[LAB_PA2_NR] = i;
+#ifdef __NR_symlinkat
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            (uint32_t)offsetof(struct seccomp_data, nr));
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (unsigned int)__NR_symlinkat);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_LK_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 16 + 4); /* args[2] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_LK_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 16); /* args[2] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 0, LAB_ALLOW);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_LK_NR);
+#endif
+
+    /* linkat sentinel: arg1 == &g_pt_scratch AND arg3 == &g_pt_scratch2. */
+    labels[LAB_LK_NR] = i;
+#ifdef __NR_linkat
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            (uint32_t)offsetof(struct seccomp_data, nr));
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (unsigned int)__NR_linkat);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_RN_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8 + 4); /* args[1] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_RN_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8); /* args[1] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_RN_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 24 + 4); /* args[3] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch2 >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_SCAN);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 24); /* args[3] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch2);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 0, LAB_ALLOW);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_SCAN);
+#endif
+
+    /* renameat2 sentinel: same shape as linkat. */
+    labels[LAB_RN_NR] = i;
+#ifdef __NR_renameat2
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            (uint32_t)offsetof(struct seccomp_data, nr));
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (unsigned int)__NR_renameat2);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
               at, 1, LAB_SCAN);
     bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
             args_off + 8 + 4); /* args[1] hi */
@@ -1829,6 +2274,20 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
     at = i;
     bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
             (uint32_t)pt_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_SCAN);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 24 + 4); /* args[3] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch2 >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_SCAN);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 24); /* args[3] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch2);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
               at, 0, LAB_ALLOW);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
@@ -1918,6 +2377,51 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
 #ifdef __NR_execveat
             case __NR_execveat:
 #endif
+                lab = g_manual_mode ? LAB_TRAP : LAB_E_EPERM;
+                break;
+#ifdef __NR_openat
+            case __NR_openat:
+#endif
+#ifdef __NR_openat2
+            case __NR_openat2:
+#endif
+#ifdef __NR_readlinkat
+            case __NR_readlinkat:
+#endif
+#ifdef __NR_newfstatat
+            case __NR_newfstatat:
+#endif
+#ifdef __NR_statx
+            case __NR_statx:
+#endif
+#ifdef __NR_faccessat
+            case __NR_faccessat:
+#endif
+#ifdef __NR_faccessat2
+            case __NR_faccessat2:
+#endif
+                lab = g_manual_mode ? LAB_TRAP : LAB_E_EPERM;
+                break;
+#ifdef __NR_unlinkat
+            case __NR_unlinkat:
+#endif
+#ifdef __NR_mkdirat
+            case __NR_mkdirat:
+#endif
+#ifdef __NR_mknodat
+            case __NR_mknodat:
+#endif
+#ifdef __NR_linkat
+            case __NR_linkat:
+#endif
+#ifdef __NR_renameat2
+            case __NR_renameat2:
+#endif
+#ifdef __NR_symlinkat
+            case __NR_symlinkat:
+#endif
+                /* Path translation set: TRAP to handler in manual
+                 * mode (replay via sentinel), ERRNO otherwise. */
                 lab = g_manual_mode ? LAB_TRAP : LAB_E_EPERM;
                 break;
             default: break;
@@ -2040,11 +2544,12 @@ int arch_trap_install(int log_fd) {
     /* Static buffer: no allocation, safe to call right after fork().
      * Worst-case filter length is need-computed in build_filter(); 96
      * slots cover the current trapped set with headroom. */
-    static struct sock_filter filter[128];
+    static struct sock_filter filter[256];
     size_t len = build_filter(filter, sizeof(filter) / sizeof(filter[0]),
                               (uintptr_t)(void *)&g_uname_scratch,
                               (uintptr_t)(void *)&g_sigmask_scratch,
-                              (uintptr_t)(void *)g_pt_scratch);
+                              (uintptr_t)(void *)g_pt_scratch,
+                              (uintptr_t)(void *)g_pt_scratch2);
     if (len == 0) {
         return 1;
     }

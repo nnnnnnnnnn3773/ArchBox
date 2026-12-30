@@ -1491,6 +1491,18 @@ int arch_manual_reexec_guest(const char *host_target,
     if (!host_target || !*host_target || !rootfs || !*rootfs) {
         return -EINVAL;
     }
+    /* host_target usually aliases the trap handler's g_pt_scratch,
+     * which our own trapped syscalls below (access/open during
+     * mapping) would overwrite before the stack is built (2026-12-31:
+     * argv[3] came out as the ld.so path -> "loader cannot load
+     * itself"). Copy it aside first; handler is single-threaded. */
+    {
+        static char target_copy[1024];
+        size_t tl = strlen(host_target);
+        if (tl >= sizeof(target_copy)) return -ENAMETOOLONG;
+        memcpy(target_copy, host_target, tl + 1);
+        host_target = target_copy;
+    }
     size_t gargc = 0;
     if (guest_argv) {
         while (gargc < 256 && guest_argv[gargc]) gargc++;
@@ -1658,6 +1670,25 @@ int arch_manual_reexec_guest(const char *host_target,
                          "archbox-reexec jump entry=0x%" PRIxPTR
                          " sp=0x%" PRIxPTR " interp=%d\n",
                          entry, stack.sp, has_interp);
+        {
+            uintptr_t *w = (uintptr_t *)stack.sp;
+            char dump[1600];
+            int d = snprintf(dump, sizeof(dump), "archbox-reexec stack argc=%" PRIuPTR,
+                             (uintptr_t)w[0]);
+            size_t dn = d > 0 ? (size_t)d : 0;
+            if (dn < sizeof(dump)) {
+                size_t lim = w[0] < 6 ? (size_t)w[0] : 6;
+                for (size_t i = 0; i < lim && dn < sizeof(dump) - 2; i++) {
+                    const char *s = (const char *)w[1 + i];
+                    int n2 = snprintf(dump + dn, sizeof(dump) - dn, " [%zu]=%s", i, s ? s : "(null)");
+                    if (n2 > 0) dn += (size_t)n2 < sizeof(dump) - dn ? (size_t)n2 : sizeof(dump) - dn;
+                }
+                int n3 = snprintf(dump + dn, sizeof(dump) - dn, "\n");
+                if (n3 > 0) dn += 1;
+                ssize_t w2 = write(keep_fd, dump, dn);
+                (void)w2;
+            }
+        }
         if (m > 0) {
             ssize_t w = write(keep_fd, msg,
                               (size_t)m < sizeof(msg) ? (size_t)m
