@@ -142,6 +142,14 @@ static void arch_sigsys_handler(int sig, siginfo_t *info, void *context);
 /* that lacks a macro simply leaves that nr untrapped (fail-open to   */
 /* the real kernel) -- see README risks.                               */
 /* ------------------------------------------------------------------ */
+/* Manual-map mode: set by the manual-map child before install. The
+ * SIGSYS handler survives for the whole guest lifetime there, so
+ * identity/uname syscalls may be TRAPped to it. The execve loader
+ * path keeps ERRNO answers (handler resets on exec -> SIGSYS death). */
+static volatile int g_manual_mode;
+
+void arch_trap_set_manual_mode(int on) { g_manual_mode = on ? 1 : 0; }
+
 static const unsigned int kTrapNrs[] = {
     /* skeleton set */
 #ifdef __NR_mount
@@ -196,6 +204,76 @@ static const unsigned int kTrapNrs[] = {
 #ifdef __NR_chroot
     __NR_chroot, /* fake-root: no-op 0; else -EPERM */
 #endif
+    /* ld.so TLS-startup killers (platform seccomp TRAPs 99/293):
+     * -ENOSYS in-filter; glibc then disables robust futexes/rseq
+     * gracefully. If the platform TRAP wins over this ERRNO, the
+     * handler answers the same -ENOSYS (default table). */
+#ifdef __NR_set_robust_list
+    __NR_set_robust_list,
+#endif
+#ifdef __NR_rseq
+    __NR_rseq,
+#endif
+    /* Identity getters/setters + groups + uname: TRAP to the handler
+     * in manual mode (see g_manual_mode), ERRNO (-EPERM) otherwise. */
+#ifdef __NR_getuid
+    __NR_getuid,
+#endif
+#ifdef __NR_geteuid
+    __NR_geteuid,
+#endif
+#ifdef __NR_getgid
+    __NR_getgid,
+#endif
+#ifdef __NR_getegid
+    __NR_getegid,
+#endif
+#ifdef __NR_getresuid
+    __NR_getresuid,
+#endif
+#ifdef __NR_getresgid
+    __NR_getresgid,
+#endif
+#ifdef __NR_setuid
+    __NR_setuid,
+#endif
+#ifdef __NR_setreuid
+    __NR_setreuid,
+#endif
+#ifdef __NR_setresuid
+    __NR_setresuid,
+#endif
+#ifdef __NR_setgid
+    __NR_setgid,
+#endif
+#ifdef __NR_setregid
+    __NR_setregid,
+#endif
+#ifdef __NR_setresgid
+    __NR_setresgid,
+#endif
+#ifdef __NR_setfsuid
+    __NR_setfsuid,
+#endif
+#ifdef __NR_setfsgid
+    __NR_setfsgid,
+#endif
+#ifdef __NR_getgroups
+    __NR_getgroups,
+#endif
+#ifdef __NR_setgroups
+    __NR_setgroups,
+#endif
+#ifdef __NR_uname
+    __NR_uname,
+#endif
+    /* execve re-entry (manual mode TRAP, see handle_execve). */
+#ifdef __NR_execve
+    __NR_execve,
+#endif
+#ifdef __NR_execveat
+    __NR_execveat,
+#endif
 };
 
 /* ------------------------------------------------------------------ */
@@ -230,6 +308,51 @@ static __thread int t_in_passthrough;
  * a distinguishable wrong answer (formal data race, Tier-0 accepted). */
 static struct utsname g_uname_scratch;
 static uint64_t g_sigmask_scratch; /* kernel sigset: 64 signals = 8 bytes */
+
+/* --- Guest path translation + execve re-entry state (manual mode) ---
+ * g_pt_scratch: translated path copy handed to the kernel on replay;
+ * the filter sentinel ALLOWs execve/execveat whose path arg points
+ * here (see build_filter). Handler-only, single-threaded at trap
+ * time (SIGSYS blocked during handling), so no locking. */
+static char g_pt_scratch[1024];
+static volatile sig_atomic_t t_replay_restart;
+
+/* Layout-identical copy of manualmap/pathtrap.h's
+ * struct arch_guest_path_cfg (kept local so loader/shim builds of
+ * this file do not need the manualmap include path). */
+struct arch_guest_path_cfg_pt {
+    const char *rootfs;
+    const char *canonical_root;
+    const char *host_exe;
+    long own_pid;
+    const char *exempt_prefixes;
+};
+static char g_rootfs_host[1024];
+static char g_rootfs_canon[1024];
+static struct arch_guest_path_cfg_pt g_pt_cfg;
+
+/* Weak links: present only in the manual-map build (libarchmanual
+ * links pathtrap.c/map_load.c). NULL elsewhere -> passthrough. */
+int arch_guest_translate_path(const char *guest_abs,
+                              const struct arch_guest_path_cfg_pt *cfg,
+                              char *out, size_t cap) __attribute__((weak));
+int arch_manual_reexec_guest(const char *host_target,
+                             char *const *guest_argv,
+                             char *const *guest_envp, const char *rootfs,
+                             int keep_fd, unsigned int fake_euid,
+                             unsigned int fake_egid) __attribute__((weak));
+
+/* Normal-context only (parent, pre-fork): cache the guest rootfs
+ * host path for path translation. Bounded copy, no allocation. */
+void arch_trap_set_guest_rootfs(const char *rootfs_host) {
+    size_t i = 0;
+    if (!rootfs_host) rootfs_host = "";
+    while (rootfs_host[i] != '\0' && i < sizeof(g_rootfs_host) - 1) {
+        g_rootfs_host[i] = rootfs_host[i];
+        i++;
+    }
+    g_rootfs_host[i] = '\0';
+}
 
 /* Kernel-ABI struct sigaction for aarch64 generic (asm-generic
  * KBUILD_SIGACTION: handler, flags, restorer, mask[1]). The guest
@@ -270,19 +393,33 @@ static long arch_raw_syscall6(long nr, long a0, long a1, long a2,
 
 /* ------------------------------------------------------------------ */
 /* Hand-rolled formatting (also used for the ARCHBOX_IDS= cache).     */
-/* memcpy/strlen are POSIX async-signal-safe; no stdio, no malloc.    */
+/* NO libc calls here: on the manual-map path this handler runs with  */
+/* the GUEST's TPIDR_EL0 (glibc TLS) and x18=0, so bionic             */
+/* memcpy/strlen/write/errno dereference a foreign TCB and SEGV      */
+/* (on-device 2026-12-31: guest syscall 99 trapped by platform       */
+/* seccomp -> handler -> crash inside bionic libc, far=0x10).         */
+/* Volatile accesses stop -O2 loop-idiom synthesis back into libc.    */
 /* ------------------------------------------------------------------ */
 static void buf_addn(char *buf, size_t *pos, size_t cap,
                      const char *s, size_t n) {
     if (*pos + n > cap) {
         return;
     }
-    memcpy(buf + *pos, s, n);
+    volatile char *d = (volatile char *)(buf + *pos);
+    const volatile char *src = (const volatile char *)s;
+    for (size_t i = 0; i < n; i++) {
+        d[i] = src[i];
+    }
     *pos += n;
 }
 
 static void buf_adds(char *buf, size_t *pos, size_t cap, const char *s) {
-    buf_addn(buf, pos, cap, s, strlen(s));
+    const volatile char *vs = (const volatile char *)s;
+    size_t n = 0;
+    while (vs[n] != '\0') {
+        n++;
+    }
+    buf_addn(buf, pos, cap, s, n);
 }
 
 static void buf_add_u64(char *buf, size_t *pos, size_t cap,
@@ -331,10 +468,20 @@ static void buf_add_hex(char *buf, size_t *pos, size_t cap,
 }
 
 static void write_all(int fd, const char *buf, size_t len) {
+    /* Raw svc only: bionic write()/errno touch TLS, which is the
+     * guest's on the manual-map path (see buf_addn note above). */
     while (len > 0) {
-        ssize_t w = write(fd, buf, len);
+#ifdef __NR_write
+        long w = arch_raw_syscall6(__NR_write, (long)fd,
+                                   (long)(uintptr_t)buf, (long)len, 0, 0,
+                                   0);
+#else
+        long w = arch_raw_syscall6(64 /* aarch64 __NR_write */, (long)fd,
+                                   (long)(uintptr_t)buf, (long)len, 0, 0,
+                                   0);
+#endif
         if (w < 0) {
-            if (errno == EINTR) {
+            if (w == -(long)EINTR) {
                 continue;
             }
             return;
@@ -1124,17 +1271,140 @@ long arch_trap_default_answer(unsigned long nr) {
 }
 
 /* ------------------------------------------------------------------ */
+/* execve/execveat interception (manual mode): guest-absolute paths   */
+/* are translated into the rootfs and the target is re-launched in-   */
+/* process via arch_manual_reexec_guest (ld.so-direct), because a    */
+/* kernel execve of a guest binary would lose this handler and die   */
+/* on the first platform-trapped syscall (99/293) in the new ld.so.   */
+/* Non-guest paths replay the original syscall through the filter    */
+/* sentinel (path arg == &g_pt_scratch -> ALLOW).                     */
+/* ------------------------------------------------------------------ */
+static size_t pt_strnlen(const char *s, size_t cap) {
+    size_t n = 0;
+    while (n < cap && s[n] != '\0') n++;
+    return n;
+}
+
+static int pt_streq(const char *a, const char *b) {
+    size_t i = 0;
+    for (;;) {
+        if (a[i] != b[i]) return 0;
+        if (a[i] == '\0') return 1;
+        i++;
+    }
+}
+
+/* Copy `path` into g_pt_scratch, point the syscall's path argument
+ * at it and ask the body tail to restart the svc (pc -= 4). The
+ * filter sentinel then ALLOWs the replayed syscall. */
+static long pt_replay(ucontext_t *uc, int is_at, const char *path) {
+    size_t n = pt_strnlen(path, sizeof(g_pt_scratch) - 1);
+    for (size_t i = 0; i < n; i++) g_pt_scratch[i] = path[i];
+    g_pt_scratch[n] = '\0';
+    if (uc) {
+        if (is_at) {
+            uc->uc_mcontext.regs[1] = (unsigned long long)(uintptr_t)g_pt_scratch;
+        } else {
+            uc->uc_mcontext.regs[0] = (unsigned long long)(uintptr_t)g_pt_scratch;
+        }
+    }
+    t_replay_restart = 1;
+    return 0;
+}
+
+static long handle_execve(unsigned long long a[6], int is_at,
+                          ucontext_t *uc) {
+    const char *path = (const char *)(uintptr_t)(is_at ? a[1] : a[0]);
+    char *const *argv = (char *const *)(uintptr_t)(is_at ? a[2] : a[1]);
+    char *const *envp = (char *const *)(uintptr_t)(is_at ? a[3] : a[2]);
+    if (is_at && (a[4] & 0x1000ULL)) return -ENOSYS; /* AT_EMPTY_PATH: v1 */
+    if (!path) return -EFAULT;
+    char guest[1024];
+    size_t n = pt_strnlen(path, sizeof(guest) - 1);
+    if (n == sizeof(guest) - 1 && path[n] != '\0') return -ENAMETOOLONG;
+    for (size_t i = 0; i < n; i++) guest[i] = path[i];
+    guest[n] = '\0';
+    if (n == 0) return -ENOENT;
+    if (guest[0] != '/') return pt_replay(uc, is_at, guest);
+    if ((int)g_log_fd >= 0) {
+        char b[1100];
+        size_t pos = 0;
+        buf_adds(b, &pos, sizeof(b), "archbox-execve path=");
+        buf_adds(b, &pos, sizeof(b), guest);
+        buf_adds(b, &pos, sizeof(b), " at=");
+        buf_add_i64(b, &pos, sizeof(b), is_at);
+        buf_adds(b, &pos, sizeof(b), "\n");
+        write_all((int)g_log_fd, b, pos);
+    }
+    if (!g_pt_cfg.rootfs || !arch_guest_translate_path) {
+        return pt_replay(uc, is_at, guest);
+    }
+    int rc = arch_guest_translate_path(guest, &g_pt_cfg, g_pt_scratch,
+                                       sizeof(g_pt_scratch));
+    if ((int)g_log_fd >= 0) {
+        char b[1100];
+        size_t pos = 0;
+        buf_adds(b, &pos, sizeof(b), "archbox-execve rc=");
+        buf_add_i64(b, &pos, sizeof(b), rc);
+        buf_adds(b, &pos, sizeof(b), " out=");
+        buf_adds(b, &pos, sizeof(b), rc == 0 ? g_pt_scratch : "(err)");
+        buf_adds(b, &pos, sizeof(b), "\n");
+        write_all((int)g_log_fd, b, pos);
+    }
+    if (rc != 0) return pt_replay(uc, is_at, guest);
+    if (pt_streq(g_pt_scratch, guest)) return pt_replay(uc, is_at, guest);
+    if (!arch_manual_reexec_guest) return pt_replay(uc, is_at, guest);
+    /* Guest target: re-launch in-process. Success never returns. */
+    if ((int)g_log_fd >= 0) {
+        static const char pre[] = "archbox-execve calling reexec\n";
+        write_all((int)g_log_fd, pre, sizeof(pre) - 1);
+    }
+    /* The jump abandons this handler without sigreturn, so the
+     * kernel's in-handler blocking of SIGSYS would remain in effect
+     * for the new image (its first trapped syscall would generate
+     * an undeliverable SIGSYS). Unblock SIGSYS via the sigmask
+     * scratch sentinel (filter ALLOWs arg1==&g_sigmask_scratch;
+     * a plain libc syscall() here would trap back into
+     * handle_rt_sigprocmask, which strips SIGSYS -> no-op). */
+    g_sigmask_scratch = (1ULL << (SIGSYS - 1));
+    t_in_passthrough = 1;
+    (void)arch_raw_syscall6(__NR_rt_sigprocmask, 1,
+                            (long)(uintptr_t)&g_sigmask_scratch, 0, 8, 0,
+                            0);
+    t_in_passthrough = 0;
+    long rrc = (long)arch_manual_reexec_guest(g_pt_scratch, argv, envp,
+                                              g_pt_cfg.rootfs,
+                                              (int)g_log_fd,
+                                              (unsigned int)g_euid,
+                                              (unsigned int)g_egid);
+    if ((int)g_log_fd >= 0) {
+        char b[128];
+        size_t pos = 0;
+        buf_adds(b, &pos, sizeof(b), "archbox-execve reexec returned ");
+        buf_add_i64(b, &pos, sizeof(b), (long long)rrc);
+        buf_adds(b, &pos, sizeof(b), "\n");
+        write_all((int)g_log_fd, b, pos);
+    }
+    return rrc;
+}
+
+/* ------------------------------------------------------------------ */
 /* SIGSYS handler. Async-signal-safe: no malloc, no stdio, no         */
 /* setenv/getenv, no locks. Only write() to the cached log fd.        */
 /* ------------------------------------------------------------------ */
-static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
+__attribute__((used)) static void arch_sigsys_handler_body(int sig,
+                                                           siginfo_t *info,
+                                                           void *context) {
     (void)sig;
     (void)info;
     ucontext_t *uc = (ucontext_t *)context;
 
     /* aarch64 syscall convention: x8 = nr, x0..x5 = args, x0 = result. */
     long nr = -1;
-    unsigned long long a[6] = {0, 0, 0, 0, 0, 0};
+    unsigned long long a[6];
+    for (int i = 0; i < 6; i++) {
+        a[i] = 0; /* loop, not an initializer: no memset synthesis */
+    }
     if (uc) {
         nr = (long)uc->uc_mcontext.regs[8];
         for (int i = 0; i < 6; i++) {
@@ -1183,6 +1453,14 @@ static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
     } else if (nr == __NR_rt_sigprocmask) {
         ret = handle_rt_sigprocmask(a);
 #endif
+#ifdef __NR_execve
+    } else if (nr == __NR_execve) {
+        ret = handle_execve(a, 0, uc);
+#endif
+#ifdef __NR_execveat
+    } else if (nr == __NR_execveat) {
+        ret = handle_execve(a, 1, uc);
+#endif
     } else {
         ret = arch_trap_default_answer(nr < 0 ? (unsigned long)-1
                                               : (unsigned long)nr);
@@ -1209,16 +1487,72 @@ static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
         write_all(fd, buf, pos);
     }
 
-    /* Skip the trapped svc and plant the fake return value. Without
-     * the pc += 4 the kernel re-executes the syscall and traps forever.
-     * TODO(device): verify pc-relative skipping against the Android
-     * kernel + guest glibc build on a real device (bionic/glibc
-     * mcontext layout here is regs[31], sp, pc, pstate on aarch64). */
+    /* Plant the fake return value. PC is NOT advanced: seccomp-trap
+     * frames already point past the svc (device-verified 2026-12-31,
+     * same approach as the parked SteamDroid glibc_launcher). */
     if (uc) {
-        uc->uc_mcontext.regs[0] = (unsigned long long)(long long)ret;
-        uc->uc_mcontext.pc += 4;
+        if (t_replay_restart) {
+            /* Re-execute the syscall with rewritten path argument
+             * (filter sentinel ALLOWs it; see handle_execve). */
+            t_replay_restart = 0;
+            uc->uc_mcontext.pc -= 4;
+        } else {
+            uc->uc_mcontext.regs[0] =
+                (unsigned long long)(long long)ret;
+            /* No pc += 4: SECCOMP_RET_TRAP frames already have PC past
+             * the svc. Skipping here dropped the guest's next insn
+             * (verified on device 2026-12-31; see wrapper comment). */
+        }
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* TLS/SCS-swapping wrapper (2026-12-31): on the manual-map path the  */
+/* guest traps syscalls (99 set_robust_list, 293 rseq, ...) into      */
+/* this handler AFTER guest ld.so installed its own TPIDR_EL0 and     */
+/* our jump zeroed x18. Any bionic/TLS/SCS use in the C body then     */
+/* faults inside bionic libc (observed: SEGV far=0x10 in bionic text, */
+/* guest TLS active). The wrapper saves guest TPIDR/x18, restores     */
+/* the install-time (bionic) values, runs the body, restores guest    */
+/* values, and rt_sigreturns. This makes the whole body safe at once  */
+/* instead of auditing every helper for libc calls.                   */
+/* ------------------------------------------------------------------ */
+#if defined(__aarch64__)
+/* Non-static on purpose: the naked wrapper references them by name from
+ * inline asm, which does not bind to compiler-internalized statics. */
+uintptr_t g_saved_tpidr;
+uintptr_t g_saved_x18;
+
+__attribute__((naked))
+static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
+    asm volatile(
+        "sub sp, sp, #32\n\t"
+        "mrs x9, tpidr_el0\n\t"
+        "str x9, [sp, #0]\n\t"
+        "mov x10, x18\n\t"
+        "str x10, [sp, #8]\n\t"
+        "adrp x11, :got:g_saved_x18\n\t"
+        "ldr x11, [x11, #:got_lo12:g_saved_x18]\n\t"
+        "ldr x11, [x11]\n\t"
+        "mov x18, x11\n\t"
+        "adrp x12, :got:g_saved_tpidr\n\t"
+        "ldr x12, [x12, #:got_lo12:g_saved_tpidr]\n\t"
+        "ldr x12, [x12]\n\t"
+        "msr tpidr_el0, x12\n\t"
+        "bl arch_sigsys_handler_body\n\t"
+        "ldr x9, [sp, #0]\n\t"
+        "msr tpidr_el0, x9\n\t"
+        "ldr x10, [sp, #8]\n\t"
+        "mov x18, x10\n\t"
+        "add sp, sp, #32\n\t"
+        "mov x8, #139\n\t" /* __NR_rt_sigreturn */
+        "svc #0\n\t");
+}
+#else
+static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
+    arch_sigsys_handler_body(sig, info, context);
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Filter construction + install.                                     */
@@ -1243,7 +1577,7 @@ static void arch_sigsys_handler(int sig, siginfo_t *info, void *context) {
 /* are emitted (install-time, mutable array), so each special block   */
 /* only has to name its target label -- no hand-computed offsets.     */
 /* ------------------------------------------------------------------ */
-enum bf_label { LAB_SCAN = 0, LAB_ALLOW, LAB_TRAP, LAB_KILL, LAB_PM_SCRATCH, LAB_SA_NR, LAB_PM_NR, LAB_E_ENOSYS, LAB_E_EPERM, LAB_E_EINVAL, LAB_COUNT };
+enum bf_label { LAB_SCAN = 0, LAB_ALLOW, LAB_TRAP, LAB_KILL, LAB_PM_SCRATCH, LAB_SA_NR, LAB_PM_NR, LAB_EX_NR, LAB_EXAT_NR, LAB_E_ENOSYS, LAB_E_EPERM, LAB_E_EINVAL, LAB_COUNT };
 struct bf_patch {
     size_t idx;
     int is_jf; /* 0 = jt field, 1 = jf field */
@@ -1266,7 +1600,8 @@ static void bf_record(struct bf_patch *patches, size_t *npatch, size_t cap,
 
 static size_t build_filter(struct sock_filter *f, size_t cap,
                            uintptr_t uname_scratch,
-                           uintptr_t sigmask_scratch) {
+                           uintptr_t sigmask_scratch,
+                           uintptr_t pt_scratch) {
     const size_t n = sizeof(kTrapNrs) / sizeof(kTrapNrs[0]);
     /* Worst case: header(3: LD arch, JEQ arch, LD nr) + uname(5) +
      * sigaction special(6: LD nr + JEQ + 2x(LD+JEQ)) + sigprocmask
@@ -1282,6 +1617,12 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
 #endif
 #ifdef __NR_rt_sigprocmask
     need += 10;
+#endif
+#ifdef __NR_execve
+    need += 5;
+#endif
+#ifdef __NR_execveat
+    need += 5;
 #endif
     if (cap < need) {
         return 0;
@@ -1363,10 +1704,14 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
     at = i;
     bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
             (uint32_t)SIGSYS);
-    /* M1 filter-only mode: do not trap SIGSYS installs either — a trapped
-     * sigaction after execve (handler reset) would kill the guest. Allow. */
+    /* SIGSYS installs: TRAP in manual mode (handler sequesters the
+     * guest disposition and keeps ours installed — shells reset all
+     * handlers to SIG_DFL in fork children, which would otherwise
+     * disarm the trap handler before execve). Outside manual mode
+     * ALLOW (handler would be reset by execve; a trapped sigaction
+     * there could kill the guest). */
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
-              at, 0, LAB_ALLOW);
+              at, 0, g_manual_mode ? LAB_TRAP : LAB_ALLOW);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
               at, 1, LAB_ALLOW);
 #endif
@@ -1387,7 +1732,7 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
     bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
             (unsigned int)__NR_rt_sigprocmask);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
-              at, 1, LAB_SCAN);
+              at, 1, LAB_EX_NR);
     bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
             args_off + 8 + 4); /* args[1] hi */
     at = i;
@@ -1403,18 +1748,87 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
               at, 1, LAB_PM_SCRATCH);
     labels[LAB_PM_SCRATCH] = i;
+    /* Guest installs (set!=NULL, not our scratch): trap in manual
+     * mode so the handler can strip SIGSYS from the mask (glibc
+     * _Fork blocks ALL signals around clone; a blocked SIGSYS makes
+     * the child's set_robust_list trap undeliverable -> death). */
+    int pm_other_lab = g_manual_mode ? LAB_TRAP : LAB_EX_NR;
     bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
             args_off + 8 + 4); /* args[1] hi ?= scratch hi */
     at = i;
     bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
             (uint32_t)(sigmask_scratch >> 32));
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
-              at, 1, LAB_SCAN);
+              at, 1, pm_other_lab);
     bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
             args_off + 8); /* args[1] lo */
     at = i;
     bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
             (uint32_t)sigmask_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 0, LAB_ALLOW);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, pm_other_lab);
+#endif
+
+#ifndef __NR_execve
+    labels[LAB_EX_NR] = i; /* absent block: chain to execveat block */
+#endif
+#ifdef __NR_execve
+    /* execve pass-through sentinel: arg0 is our translated-path
+     * scratch (handler replay). Reload nr first (A holds an arg
+     * word from the sigprocmask block on some paths). Failures
+     * chain to the execveat block, not scan. */
+    labels[LAB_EX_NR] = i;
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            (uint32_t)offsetof(struct seccomp_data, nr));
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (unsigned int)__NR_execve);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_EXAT_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 4); /* args[0] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_EXAT_NR);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off); /* args[0] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 0, LAB_ALLOW);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_EXAT_NR);
+#endif
+#ifndef __NR_execveat
+    labels[LAB_EXAT_NR] = i; /* absent block: chain on to scan */
+#endif
+#ifdef __NR_execveat
+    /* execveat pass-through sentinel: arg1 is our scratch. */
+    labels[LAB_EXAT_NR] = i;
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            (uint32_t)offsetof(struct seccomp_data, nr));
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (unsigned int)__NR_execveat);
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_SCAN);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8 + 4); /* args[1] hi */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)(pt_scratch >> 32));
+    bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
+              at, 1, LAB_SCAN);
+    bf_emit(f, &i, (unsigned short)(BPF_LD | BPF_W | BPF_ABS), 0, 0,
+            args_off + 8); /* args[1] lo */
+    at = i;
+    bf_emit(f, &i, (unsigned short)(BPF_JMP | BPF_JEQ | BPF_K), 0, 0,
+            (uint32_t)pt_scratch);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
               at, 0, LAB_ALLOW);
     bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
@@ -1441,6 +1855,71 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
 #ifdef __NR_seccomp
             case __NR_seccomp: lab = LAB_E_EINVAL; break;
 #endif
+#ifdef __NR_set_robust_list
+            case __NR_set_robust_list: lab = LAB_E_ENOSYS; break;
+#endif
+#ifdef __NR_rseq
+            case __NR_rseq: lab = LAB_E_ENOSYS; break;
+#endif
+#ifdef __NR_getuid
+            case __NR_getuid:
+#endif
+#ifdef __NR_geteuid
+            case __NR_geteuid:
+#endif
+#ifdef __NR_getgid
+            case __NR_getgid:
+#endif
+#ifdef __NR_getegid
+            case __NR_getegid:
+#endif
+#ifdef __NR_getresuid
+            case __NR_getresuid:
+#endif
+#ifdef __NR_getresgid
+            case __NR_getresgid:
+#endif
+#ifdef __NR_setuid
+            case __NR_setuid:
+#endif
+#ifdef __NR_setreuid
+            case __NR_setreuid:
+#endif
+#ifdef __NR_setresuid
+            case __NR_setresuid:
+#endif
+#ifdef __NR_setgid
+            case __NR_setgid:
+#endif
+#ifdef __NR_setregid
+            case __NR_setregid:
+#endif
+#ifdef __NR_setresgid
+            case __NR_setresgid:
+#endif
+#ifdef __NR_setfsuid
+            case __NR_setfsuid:
+#endif
+#ifdef __NR_setfsgid
+            case __NR_setfsgid:
+#endif
+#ifdef __NR_getgroups
+            case __NR_getgroups:
+#endif
+#ifdef __NR_setgroups
+            case __NR_setgroups:
+#endif
+#ifdef __NR_uname
+            case __NR_uname:
+#endif
+#ifdef __NR_execve
+            case __NR_execve:
+#endif
+#ifdef __NR_execveat
+            case __NR_execveat:
+#endif
+                lab = g_manual_mode ? LAB_TRAP : LAB_E_EPERM;
+                break;
             default: break;
         }
         bf_record(patches, &npatch, sizeof(patches) / sizeof(patches[0]),
@@ -1497,6 +1976,13 @@ int arch_trap_install(int log_fd) {
         return 0; /* idempotent: do not re-read env over live mutations */
     }
 
+#if defined(__aarch64__)
+    /* Snapshot this thread's bionic TPIDR/SCS for the handler wrapper;
+     * still in normal bionic TLS context here (pre-jump / pre-exec). */
+    asm volatile("mrs %0, tpidr_el0" : "=r"(g_saved_tpidr));
+    asm volatile("mov %0, x18" : "=r"(g_saved_x18));
+#endif
+
     /* Log fd (normal context): explicit arg wins, else the env value,
      * cached into g_log_fd for the handler. Never re-read in-handler. */
     if (log_fd >= 0) {
@@ -1518,6 +2004,28 @@ int arch_trap_install(int log_fd) {
     (void)arch_trap_reload_ids_from_env();
     arch_trap_publish_ids_to_env();
 
+    /* Path-translation config (cached once; handler reads only). */
+    memset(&g_pt_cfg, 0, sizeof(g_pt_cfg));
+    if (g_rootfs_host[0] != '\0') {
+        g_pt_cfg.rootfs = g_rootfs_host;
+        char *rp = realpath(g_rootfs_host, NULL);
+        if (rp) {
+            size_t n = 0;
+            while (rp[n] != '\0' && n < sizeof(g_rootfs_canon) - 1) {
+                g_rootfs_canon[n] = rp[n];
+                n++;
+            }
+            g_rootfs_canon[n] = '\0';
+            free(rp);
+            if (g_rootfs_canon[0] != '\0') {
+                g_pt_cfg.canonical_root = g_rootfs_canon;
+            }
+        }
+    }
+    g_pt_cfg.host_exe = NULL; /* v1: /proc/self/exe passes through */
+    g_pt_cfg.own_pid = (long)getpid();
+    g_pt_cfg.exempt_prefixes = NULL;
+
     /* Handler first: if the filter lands but sigaction somehow fails we
      * must not be left trapping into the default SIGSYS action. */
     struct sigaction sa;
@@ -1532,10 +2040,11 @@ int arch_trap_install(int log_fd) {
     /* Static buffer: no allocation, safe to call right after fork().
      * Worst-case filter length is need-computed in build_filter(); 96
      * slots cover the current trapped set with headroom. */
-    static struct sock_filter filter[96];
+    static struct sock_filter filter[128];
     size_t len = build_filter(filter, sizeof(filter) / sizeof(filter[0]),
                               (uintptr_t)(void *)&g_uname_scratch,
-                              (uintptr_t)(void *)&g_sigmask_scratch);
+                              (uintptr_t)(void *)&g_sigmask_scratch,
+                              (uintptr_t)(void *)g_pt_scratch);
     if (len == 0) {
         return 1;
     }
@@ -1565,6 +2074,24 @@ int arch_trap_install(int log_fd) {
     }
 
     g_installed = 1;
+    if (g_log_fd >= 0) {
+        char msg[256];
+#ifdef __NR_execve
+        int exv = __NR_execve;
+#else
+        int exv = -1;
+#endif
+        int m = snprintf(msg, sizeof(msg),
+                         "archbox-filter len=%zu n=%zu manual=%d "
+                         "execve=%d rootfs=%s\n",
+                         len, sizeof(kTrapNrs) / sizeof(kTrapNrs[0]),
+                         g_manual_mode, exv,
+                         g_pt_cfg.rootfs ? g_pt_cfg.rootfs : "(null)");
+        if (m > 0) {
+            write_all((int)g_log_fd, msg,
+                      (size_t)m < sizeof(msg) ? (size_t)m : sizeof(msg) - 1);
+        }
+    }
     return 0;
 }
 
@@ -1593,6 +2120,11 @@ int arch_trap_install(int log_fd) {
 
 int arch_trap_is_installed(void) {
     return 0;
+}
+
+void arch_trap_set_manual_mode(int on) { (void)on; }
+void arch_trap_set_guest_rootfs(const char *rootfs_host) {
+    (void)rootfs_host;
 }
 
 #endif

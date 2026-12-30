@@ -140,7 +140,7 @@ class LoaderProbeManualActivity : Activity() {
             .build()
             .entries
             .map { "${it.key}=${it.value}" }
-            .toTypedArray()
+            .toTypedArray() + arrayOf("ARCHBOX_TRAP_LOG_FD=2")
 
     /** Step 1: manual-map /bin/true must exit 0 under fake root creds. */
     private fun probeTrue(rootfs: File, envPairs: Array<String>): Boolean {
@@ -417,6 +417,23 @@ class LoaderProbeManualActivity : Activity() {
         const val FAKE_UID = 0
         const val FAKE_GID = 0
         const val GUEST_TAIL_CHARS = 2_000
-        const val BASH_CMD = "echo ARCHBOX_HELLO; id; uname -a; ls /etc | head -3"
+        const val BASH_CMD =
+            "echo ARCHBOX_HELLO; trap '' SYS; echo trap_sys_ign_done; " +
+                "trap - SYS; echo trap_sys_reset_done; echo SUBTEST; " +
+                "(echo SUBSHELL_OK); " +
+                "while IFS= read -r l; do case \"\$l\" in SigCgt*|SigBlk*) " +
+                "echo \"MAIN \$l\";; esac; done < /proc/self/status; " +
+                "(while IFS= read -r l; do case \"\$l\" in SigCgt*|SigBlk*) " +
+                "echo \"SUB \$l\";; esac; done < /proc/self/status; " +
+                "echo SUB_DONE; exec /usr/bin/true; echo NEVER); " +
+                "echo sub_exec_rc=\$?; " +
+                "test -e /usr/bin/id && echo ID_EXISTS || echo ID_MISSING; " +
+                "test -e /lib/ld-linux-aarch64.so.1 && echo LD_EXISTS || echo LD_MISSING; " +
+                "echo USRBIN=/usr/bin/*; echo ROOTGLOB=/*; " +
+                "/usr/bin/id; echo abs_id_rc=\$?; /usr/bin/uname -a; " +
+                "id; uname -a; pwd; ls / | head -5; " +
+                "cat /etc/os-release | head -3; env | sort | head -5; " +
+                "(exec /usr/bin/true); echo exec_true_rc=\$?; echo sweep_done; " +
+                "exec /usr/bin/id; echo NEVER2"
     }
 }

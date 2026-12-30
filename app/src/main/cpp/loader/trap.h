@@ -55,6 +55,15 @@ extern "C" {
  */
 int arch_trap_install(int log_fd);
 
+/* Manual-map children only: call before arch_trap_install() so the
+ * filter TRAPs identity/uname syscalls to the handler (which survives
+ * there) instead of answering ERRNO. Default (execve loader) is off. */
+void arch_trap_set_manual_mode(int on);
+
+/* Cache the guest rootfs host path for execve path translation.
+ * Normal context only (parent, pre-fork); bounded copy, no alloc. */
+void arch_trap_set_guest_rootfs(const char *rootfs_host);
+
 /* Non-zero once arch_trap_install() has installed filter + handler. */
 int arch_trap_is_installed(void);
 

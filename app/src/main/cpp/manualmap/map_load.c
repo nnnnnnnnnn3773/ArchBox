@@ -22,6 +22,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 /*
@@ -935,9 +936,10 @@ int arch_manual_build_stack(const ArchManualStackRequest *req,
     AUX(AT_PAGESZ, ps);
     AUX(AT_ENTRY, main_img->entry);
     AUX(AT_FLAGS, 0);
-    if (interp_img) {
-        AUX(AT_BASE, interp_img->base);
-    }
+    /* AT_BASE: interp bias, or 0 when there is no interp (ld.so
+     * invoked directly / static main). Matches the device-proven
+     * SteamDroid glibc_launcher auxv recipe. */
+    AUX(AT_BASE, interp_img ? interp_img->base : 0);
     AUX(AT_EXECFN, execfn_ptr);
     AUX(AT_PLATFORM, platform_ptr);
     AUX(AT_UID, req->uid);
@@ -949,6 +951,12 @@ int arch_manual_build_stack(const ArchManualStackRequest *req,
     AUX(AT_HWCAP2, req->hwcap2);
     AUX(AT_CLKTCK, 100);
     AUX(AT_RANDOM, random_ptr);
+    /* Forward the host vDSO (kernel stays mapped in-process); guest
+     * glibc uses it for clock_gettime/getrandom fast paths. Same
+     * choice as the parked SteamDroid glibc_launcher. */
+    if (getauxval(AT_SYSINFO_EHDR) != 0) {
+        AUX(AT_SYSINFO_EHDR, getauxval(AT_SYSINFO_EHDR));
+    }
     AUX(AT_NOTELF, 0);
     AUX(AT_NULL, 0);
 #undef AUX
@@ -1285,7 +1293,14 @@ static void child_reset_dispositions(void) {
     sa.sa_handler = SIG_DFL;
     sigemptyset(&sa.sa_mask);
     for (int s = 1; s <= 64; s++) {
-        if (s == SIGSYS || s == SIGKILL || s == SIGSTOP) {
+        /* Skip SIGSYS (ours) and the signals ART's libsigchain manages
+         * (SIGILL/SIGTRAP/SIGABRT/SIGBUS/SIGFPE/SIGSEGV): on-device
+         * 2026-12-30, sigaction(SIGSEGV, SIG_DFL) in the forked child
+         * crashed inside libsigchain. The guest overwrites any handler
+         * it cares about via its own rt_sigaction syscalls anyway. */
+        if (s == SIGSYS || s == SIGKILL || s == SIGSTOP ||
+            s == SIGILL || s == SIGTRAP || s == SIGABRT ||
+            s == SIGBUS || s == SIGFPE || s == SIGSEGV) {
             continue;
         }
         (void)sigaction(s, &sa, NULL);
@@ -1296,11 +1311,362 @@ static void child_reset_dispositions(void) {
     (void)alarm(0);
 }
 
+/* ------------------------------------------------------------------ */
+/* DEBUG forensic crash handler (2026-12-30): the guest dies with      */
+/* SIGSEGV silently (no tombstone reaches logcat for the forked       */
+/* child), so install a minimal kernel-level handler pre-jump that    */
+/* dumps pc/sp/lr/fault-addr/regs/tpidr to fd 2 via raw svc writes    */
+/* and exits 141. Raw rt_sigaction bypasses libsigchain's sigaction   */
+/* wrapper (which crashed in the child on 2026-12-30). The handler    */
+/* must not call libc: after the jump x18 is zeroed and TPIDR_EL0 may */
+/* be guest-owned, so bionic calls (SCS/stack-protector/errno TLS)     */
+/* are unsafe. Volatile stores stop the compiler turning the byte     */
+/* loops into memcpy calls. Remove once the guest starts.             */
+/* ------------------------------------------------------------------ */
+struct mm_kernel_sigaction {
+    void *handler;
+    unsigned long flags;
+    void *restorer;
+    unsigned long mask; /* kernel sigset_t for 64 signals: 8 bytes */
+};
+
+static long mm_raw_syscall3(long nr, long a0, long a1, long a2) {
+    register long x8 asm("x8") = nr;
+    register long x0 asm("x0") = a0;
+    register long x1 asm("x1") = a1;
+    register long x2 asm("x2") = a2;
+    asm volatile("svc 0"
+                 : "+r"(x0)
+                 : "r"(x1), "r"(x2), "r"(x8)
+                 : "memory", "cc");
+    return x0;
+}
+
+static size_t mm_puts_raw(char *dst, const char *s) {
+    size_t n = 0;
+    volatile char *d = (volatile char *)dst;
+    while (s[n] != '\0') {
+        d[n] = s[n];
+        n++;
+    }
+    return n;
+}
+
+static size_t mm_hex16_raw(char *dst, uintptr_t v) {
+    static const char hexd[] = "0123456789abcdef";
+    volatile char *d = (volatile char *)dst;
+    for (int i = 0; i < 16; i++) {
+        d[i] = hexd[(v >> (60 - 4 * i)) & 0xf];
+    }
+    return 16;
+}
+
+__attribute__((no_stack_protector))
+static void mm_forensic_handler(int sig, siginfo_t *info, void *ctx) {
+    char buf[1024];
+    size_t n = 0;
+    uintptr_t pc = 0, sp = 0, lr = 0, far = 0, tpidr = 0;
+    uintptr_t regs[31];
+    for (int i = 0; i < 31; i++) regs[i] = 0;
+    if (ctx != NULL) {
+        ucontext_t *uc = (ucontext_t *)ctx;
+        pc = (uintptr_t)uc->uc_mcontext.pc;
+        sp = (uintptr_t)uc->uc_mcontext.sp;
+        for (int i = 0; i < 31; i++)
+            regs[i] = (uintptr_t)uc->uc_mcontext.regs[i];
+        lr = regs[30];
+    }
+    if (info != NULL) {
+        far = (uintptr_t)info->si_addr;
+    }
+    asm volatile("mrs %0, tpidr_el0" : "=r"(tpidr));
+    n += mm_puts_raw(buf + n, "FORENSIC sig=");
+    n += mm_hex16_raw(buf + n, (uintptr_t)(unsigned int)sig);
+    n += mm_puts_raw(buf + n, " pc=");
+    n += mm_hex16_raw(buf + n, pc);
+    n += mm_puts_raw(buf + n, " sp=");
+    n += mm_hex16_raw(buf + n, sp);
+    n += mm_puts_raw(buf + n, " lr=");
+    n += mm_hex16_raw(buf + n, lr);
+    n += mm_puts_raw(buf + n, " far=");
+    n += mm_hex16_raw(buf + n, far);
+    n += mm_puts_raw(buf + n, " x0=");
+    n += mm_hex16_raw(buf + n, regs[0]);
+    n += mm_puts_raw(buf + n, " x1=");
+    n += mm_hex16_raw(buf + n, regs[1]);
+    n += mm_puts_raw(buf + n, " x8=");
+    n += mm_hex16_raw(buf + n, regs[8]);
+    n += mm_puts_raw(buf + n, " x19=");
+    n += mm_hex16_raw(buf + n, regs[19]);
+    n += mm_puts_raw(buf + n, " x20=");
+    n += mm_hex16_raw(buf + n, regs[20]);
+    n += mm_puts_raw(buf + n, " x21=");
+    n += mm_hex16_raw(buf + n, regs[21]);
+    n += mm_puts_raw(buf + n, " x22=");
+    n += mm_hex16_raw(buf + n, regs[22]);
+    n += mm_puts_raw(buf + n, " x23=");
+    n += mm_hex16_raw(buf + n, regs[23]);
+    n += mm_puts_raw(buf + n, " x24=");
+    n += mm_hex16_raw(buf + n, regs[24]);
+    n += mm_puts_raw(buf + n, " x25=");
+    n += mm_hex16_raw(buf + n, regs[25]);
+    n += mm_puts_raw(buf + n, " x27=");
+    n += mm_hex16_raw(buf + n, regs[27]);
+    n += mm_puts_raw(buf + n, " x28=");
+    n += mm_hex16_raw(buf + n, regs[28]);
+    n += mm_puts_raw(buf + n, " x29=");
+    n += mm_hex16_raw(buf + n, regs[29]);
+    n += mm_puts_raw(buf + n, " tpidr=");
+    n += mm_hex16_raw(buf + n, tpidr);
+    n += mm_puts_raw(buf + n, "\nSTACK");
+    if (sp != 0) {
+        volatile uintptr_t *sw = (volatile uintptr_t *)sp;
+        for (int i = 0; i < 12; i++) {
+            n += mm_puts_raw(buf + n, " w=");
+            n += mm_hex16_raw(buf + n, sw[i]);
+        }
+    }
+    n += mm_puts_raw(buf + n, "\nMAPS_BEGIN\n");
+    (void)mm_raw_syscall3(64 /* __NR_write */, 2, (long)(uintptr_t)buf,
+                           (long)n);
+    {
+        char chunk[1024];
+        long fd = mm_raw_syscall3(56 /* __NR_openat */, -100,
+                                  (long)(uintptr_t)"/proc/self/maps", 0);
+        if (fd >= 0) {
+            for (;;) {
+                long r = mm_raw_syscall3(63 /* __NR_read */, fd,
+                                         (long)(uintptr_t)chunk,
+                                         (long)sizeof(chunk));
+                if (r <= 0) break;
+                (void)mm_raw_syscall3(64, 2, (long)(uintptr_t)chunk, r);
+            }
+            (void)mm_raw_syscall3(57 /* __NR_close */, fd, 0, 0);
+        }
+    }
+    {
+        const char *tail = "MAPS_END\n";
+        (void)mm_raw_syscall3(64, 2, (long)(uintptr_t)tail, 9);
+    }
+    (void)mm_raw_syscall3(94 /* __NR_exit_group */, 141, 0, 0);
+    __builtin_unreachable();
+}
+
+static void mm_install_forensic(void) {
+    static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE};
+    struct mm_kernel_sigaction act;
+    memset(&act, 0, sizeof(act));
+    act.handler = (void *)mm_forensic_handler;
+    act.flags = 0x00000004UL; /* SA_SIGINFO */
+    act.restorer = NULL;      /* handler never returns */
+    act.mask = 0;
+    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) {
+        /* aarch64 __NR_rt_sigaction = 134; sigsetsize = 8 bytes. */
+        (void)syscall(134, sigs[i], &act, NULL, 8);
+    }
+}
+
 static void child_report_and_exit(int errpipe_w, int e) {
     int v = e ? e : EIO;
     ssize_t w = write(errpipe_w, &v, sizeof(v));
     (void)w;
     _exit(127);
+}
+
+/* ------------------------------------------------------------------ */
+/* execve re-entry: relaunch a guest target in this same process.     */
+/* Called from the trap handler (SIGSYS context, wrapper-restored     */
+/* bionic TLS, single-threaded fork child). Never returns on         */
+/* success: maps fresh images (old image leaks, process is done with  */
+/* it) and jumps to the guest ld.so entry in ld.so-direct mode        */
+/* (SteamDroid glibc_launcher style: ld.so as main program, target    */
+/* as its argument). A kernel execve cannot be used: it would reset   */
+/* the SIGSYS handler and the new ld.so would die on syscall 99.      */
+/* ------------------------------------------------------------------ */
+int arch_manual_reexec_guest(const char *host_target,
+                             char *const *guest_argv,
+                             char *const *guest_envp, const char *rootfs,
+                             int keep_fd, unsigned int fake_euid,
+                             unsigned int fake_egid) {
+    if (!host_target || !*host_target || !rootfs || !*rootfs) {
+        return -EINVAL;
+    }
+    size_t gargc = 0;
+    if (guest_argv) {
+        while (gargc < 256 && guest_argv[gargc]) gargc++;
+        if (gargc == 256 && guest_argv[gargc]) return -E2BIG;
+    }
+    size_t genvc = 0;
+    if (guest_envp) {
+        while (genvc < 512 && guest_envp[genvc]) genvc++;
+        if (genvc == 512 && guest_envp[genvc]) return -E2BIG;
+    }
+    for (size_t i = 0; i < gargc; i++) {
+        if (strlen(guest_argv[i]) > 8192) return -E2BIG;
+    }
+    for (size_t i = 0; i < genvc; i++) {
+        if (strlen(guest_envp[i]) > 8192) return -E2BIG;
+    }
+
+    if (keep_fd >= 0) {
+        char msg[1200];
+        int m = snprintf(msg, sizeof(msg),
+                         "archbox-reexec target=%s argc=%zu envc=%zu\n",
+                         host_target, gargc, genvc);
+        if (m > 0) {
+            ssize_t w = write(keep_fd, msg,
+                              (size_t)m < sizeof(msg) ? (size_t)m
+                                                     : sizeof(msg) - 1);
+            (void)w;
+        }
+    }
+    MappedImage target;
+    memset(&target, 0, sizeof(target));
+    if (arch_manual_map_main(host_target, &target) != 0) {
+        int e = errno;
+        return -(e ? e : EIO);
+    }
+    const int has_interp = target.interp_path != NULL;
+
+    char hostlibs[1024];
+    int hl = snprintf(hostlibs, sizeof(hostlibs), "%s/usr/lib:%s/lib",
+                      rootfs, rootfs);
+    if (hl < 0 || (size_t)hl >= sizeof(hostlibs)) return -ENAMETOOLONG;
+
+    /* New envp: guest entries, LD_LIBRARY_PATH forced to host libs. */
+    char **nenvp = (char **)malloc(sizeof(char *) * (genvc + 2));
+    if (!nenvp) return -ENOMEM;
+    size_t nenvc = 0;
+    int ld_done = 0;
+    for (size_t i = 0; i < genvc; i++) {
+        const char *kv = guest_envp[i];
+        if (strncmp(kv, "LD_LIBRARY_PATH=", 16) == 0 && !ld_done) {
+            const char *orig = kv + 16;
+            size_t need = strlen(hostlibs) + 1 + strlen(orig) + 17;
+            char *nv = (char *)malloc(need);
+            if (!nv) return -ENOMEM;
+            snprintf(nv, need, "LD_LIBRARY_PATH=%s:%s", hostlibs, orig);
+            nenvp[nenvc++] = nv;
+            ld_done = 1;
+        } else {
+            nenvp[nenvc++] = (char *)kv;
+        }
+    }
+    if (!ld_done) {
+        size_t need = strlen(hostlibs) + 17;
+        char *nv = (char *)malloc(need);
+        if (!nv) return -ENOMEM;
+        snprintf(nv, need, "LD_LIBRARY_PATH=%s", hostlibs);
+        nenvp[nenvc++] = nv;
+    }
+    nenvp[nenvc] = NULL;
+
+    char ldso_host[1024];
+    char **nargv = NULL;
+    size_t nargc = 0;
+    MappedImage ldso;
+    memset(&ldso, 0, sizeof(ldso));
+    const MappedImage *main_img;
+    uintptr_t entry;
+
+    if (has_interp) {
+        static const char *const kLdsoSuffixes[] = {
+            "/lib/ld-linux-aarch64.so.1",
+            "/usr/lib/ld-linux-aarch64.so.1",
+            "/lib64/ld-linux-aarch64.so.1",
+        };
+        int found = 0;
+        for (size_t i = 0; i < 3 && !found; i++) {
+            int n = snprintf(ldso_host, sizeof(ldso_host), "%s%s", rootfs,
+                             kLdsoSuffixes[i]);
+            if (n < 0 || (size_t)n >= sizeof(ldso_host)) continue;
+            if (access(ldso_host, R_OK) == 0) found = 1;
+        }
+        if (!found) return -ENOENT;
+        if (arch_manual_map_interp(ldso_host, &ldso) != 0) {
+            int e = errno;
+            return -(e ? e : EIO);
+        }
+        nargc = 4 + (gargc > 1 ? gargc - 1 : 0);
+        nargv = (char **)malloc(sizeof(char *) * (nargc + 1));
+        if (!nargv) return -ENOMEM;
+        nargv[0] = ldso_host;
+        nargv[1] = (char *)"--library-path";
+        nargv[2] = hostlibs;
+        nargv[3] = (char *)host_target;
+        for (size_t i = 1; i < gargc; i++) nargv[3 + i] = guest_argv[i];
+        nargv[nargc] = NULL;
+        main_img = &ldso;
+        entry = ldso.entry;
+    } else {
+        /* Static target: jump to its own entry (binfmt-style). */
+        if (!guest_argv || gargc == 0) {
+            nargv = (char **)malloc(sizeof(char *) * 2);
+            if (!nargv) return -ENOMEM;
+            nargv[0] = (char *)host_target;
+            nargv[1] = NULL;
+            nargc = 1;
+        } else {
+            nargv = (char **)malloc(sizeof(char *) * (gargc + 1));
+            if (!nargv) return -ENOMEM;
+            for (size_t i = 0; i < gargc; i++) nargv[i] = guest_argv[i];
+            nargv[gargc] = NULL;
+            nargc = gargc;
+        }
+        main_img = &target;
+        entry = target.entry;
+    }
+
+    unsigned long hwcap = 0, hwcap2 = 0;
+    arch_manual_capture_host_auxv(&hwcap, &hwcap2);
+    ArchManualStackRequest req;
+    memset(&req, 0, sizeof(req));
+    req.argv = nargv;
+    req.argc = nargc;
+    req.envp = nenvp;
+    req.envc = nenvc;
+    req.main_img = main_img;
+    req.interp_img = NULL; /* ld.so-direct (or static): AT_BASE absent */
+    req.uid = fake_euid;
+    req.euid = fake_euid;
+    req.gid = fake_egid;
+    req.egid = fake_egid;
+    req.hwcap = hwcap;
+    req.hwcap2 = hwcap2;
+    ArchManualStack stack;
+    memset(&stack, 0, sizeof(stack));
+    if (arch_manual_build_stack(&req, &stack) != 0) {
+        int e = errno;
+        return -(e ? e : EIO);
+    }
+
+    /* exec semantics: drop CLOEXEC fds (keep stdio + trap log). */
+    for (int fd = 3; fd < 1024; fd++) {
+        if (fd == keep_fd) continue;
+        int fl = fcntl(fd, F_GETFD);
+        if (fl >= 0 && (fl & FD_CLOEXEC)) close(fd);
+    }
+
+    /* SIGSYS unblock before the jump is done by the trap handler
+     * (handle_execve, via the sigmask-scratch sentinel): a libc
+     * syscall() here would trap back into handle_rt_sigprocmask,
+     * which strips SIGSYS from the set -> no-op. */
+
+    if (keep_fd >= 0) {
+        char msg[200];
+        int m = snprintf(msg, sizeof(msg),
+                         "archbox-reexec jump entry=0x%" PRIxPTR
+                         " sp=0x%" PRIxPTR " interp=%d\n",
+                         entry, stack.sp, has_interp);
+        if (m > 0) {
+            ssize_t w = write(keep_fd, msg,
+                              (size_t)m < sizeof(msg) ? (size_t)m
+                                                     : sizeof(msg) - 1);
+            (void)w;
+        }
+    }
+    arch_manual_launch_mapped(stack.sp, entry);
+    return -ENOSYS; /* unreachable */
 }
 
 /* ------------------------------------------------------------------ */
@@ -1350,6 +1716,7 @@ pid_t arch_manual_exec_mapped(const ArchManualParams *p) {
 
     root_norm = dup_normalised_root(p->rootfs_path);
     if (!root_norm) MM_FAIL(ENOMEM);
+    arch_trap_set_guest_rootfs(root_norm);
 
     if (p->guest_program[0] == '/') {
         prog_abs = strdup(p->guest_program);
@@ -1509,14 +1876,41 @@ pid_t arch_manual_exec_mapped(const ArchManualParams *p) {
          * ignored (loader.c does the same): even without a filter the
          * guest must start; the current filter answers the skeleton
          * set with ERRNOs and needs no handler at all. */
+        arch_trap_set_manual_mode(1);
         (void)arch_trap_install(trap_log_fd);
 
         child_reset_dispositions();
+
+        /* DEBUG forensic handler for the silent guest SIGSEGV. */
+        mm_install_forensic();
 
         /* Success signal: there is no execve to close the CLOEXEC
          * write end for us, so close it now, pre-jump. EOF on the
          * parent's read means "about to run guest code". */
         close(errpipe[1]);
+
+        /* DEBUG (2026-12-30): pre-jump marker to guest stderr — separates
+         * child-setup crashes from in-guest ld.so crashes on device. */
+        {
+            char dbg[320];
+            size_t n = 0;
+            uintptr_t tpidr = 0;
+            asm volatile("mrs %0, tpidr_el0" : "=r"(tpidr));
+            n += mm_puts_raw(dbg + n, "PREJUMP sp=");
+            n += mm_hex16_raw(dbg + n, init_sp);
+            n += mm_puts_raw(dbg + n, " entry=");
+            n += mm_hex16_raw(dbg + n, entry);
+            n += mm_puts_raw(dbg + n, " mainbias=");
+            n += mm_hex16_raw(dbg + n, main_img.load_bias);
+            n += mm_puts_raw(dbg + n, " interpbias=");
+            n += mm_hex16_raw(dbg + n,
+                              have_interp ? interp_img.load_bias : 0);
+            n += mm_puts_raw(dbg + n, " tpidr=");
+            n += mm_hex16_raw(dbg + n, tpidr);
+            n += mm_puts_raw(dbg + n, "\n");
+            (void)mm_raw_syscall3(64 /* __NR_write */, 2,
+                                  (long)(uintptr_t)dbg, (long)n);
+        }
 
         arch_manual_launch_mapped(init_sp, entry);
         _exit(127); /* unreachable */
@@ -1742,20 +2136,48 @@ static jlong JNICALL mm_exec_mapped_fds(JNIEnv *env, jclass clazz,
                                stdout_fd, stderr_fd);
 }
 
-/* kill/wait/lastError are intentionally NOT duplicated here: reuse
- * NativeLoader.killGuest/waitGuest (same libarchloader.so) with the pid
- * returned above. arch_manual_last_error() is the C twin of
- * NativeLoader.lastError() for this entry point. */
+/* kill/wait/lastError ARE registered here (ManualLoader contract used by
+ * LoaderProbeManualActivity): thin waitpid/kill wrappers decoding status
+ * as exit code or 128+signal, same convention as NativeLoader.waitGuest.
+ * (Added 2026-12-30 after the probe hit UnsatisfiedLinkError for these.) */
+static jint JNICALL mm_wait_guest(JNIEnv *env, jclass clazz, jlong pid) {
+    (void)env; (void)clazz;
+    int status = 0;
+    pid_t r;
+    do {
+        r = waitpid((pid_t)pid, &status, 0);
+    } while (r < 0 && errno == EINTR);
+    if (r < 0) { record_errno(errno); return -1; }
+    if (WIFEXITED(status)) return (jint)WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return (jint)(128 + WTERMSIG(status));
+    return (jint)status;
+}
+
+static jint JNICALL mm_kill_guest(JNIEnv *env, jclass clazz, jlong pid, jint sig) {
+    (void)env; (void)clazz;
+    int rc = kill((pid_t)pid, (int)sig);
+    if (rc != 0) record_errno(errno);
+    return (jint)rc;
+}
+
+static jint JNICALL mm_last_error(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)arch_manual_last_error();
+}
 
 static const JNINativeMethod kManualMethods[] = {
-    {"execMapped",
-     "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;"
-     "[Ljava/lang/String;II)J",
-     (void *)Java_com_archbox_ManualLoader_execMapped},
+    /* Only the fd overload is registered: RegisterNatives fails the whole
+     * registration if any listed signature has no matching Kotlin method
+     * (on-device 2026-12-30: NoSuchMethodError for the II overload aborted
+     * the process at library load). The no-fd JNI entry point above stays
+     * exported but unregistered until a matching Kotlin overload exists. */
     {"execMapped",
      "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;"
      "[Ljava/lang/String;IIIII)J",
      (void *)mm_exec_mapped_fds},
+    {"waitGuest", "(J)I", (void *)mm_wait_guest},
+    {"killGuest", "(JI)I", (void *)mm_kill_guest},
+    {"lastError", "()I", (void *)mm_last_error},
 };
 
 int arch_manual_register_natives(void *vm_) {
