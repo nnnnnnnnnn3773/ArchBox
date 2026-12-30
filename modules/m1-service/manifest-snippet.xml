@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  manifest-snippet.xml — Archbox GuestForegroundService declaration (targetSdk 34).
+
+  VERIFIED DELTA vs the integrated manifest
+  (E:\linux arm\app\src\main\AndroidManifest.xml): NONE REQUIRED.
+  The integrated manifest already contains, verbatim (lines 5-6, 29-32):
+
+      <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+      <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+      ...
+      <service
+          android:name="com.archbox.session.GuestForegroundService"
+          android:exported="false"
+          android:foregroundServiceType="dataSync" />
+
+  with targetSdk = 34 in app/build.gradle.kts. So do NOT re-add these
+  elements to the app manifest; this snippet exists only so a future
+  library module / fresh manifest has the exact declaration to copy,
+  and to document the one code-side delta that is required:
+
+  CODE-SIDE DELTA (not manifest): GuestForegroundService defaults to
+  FOREGROUND_SERVICE_TYPE_SPECIAL_USE on API 34+, which contradicts
+  foregroundServiceType="dataSync" above and is rejected by the
+  platform. GuestServiceController.startIfGuestRunning() compensates
+  by passing EXTRA_FGS_TYPE = FOREGROUND_SERVICE_TYPE_DATA_SYNC in
+  the start intent (an existing FGS hook). Never call
+  GuestForegroundService.start() directly on API 34+ for this build.
+  (The alternative — switching the manifest to specialUse +
+  PROPERTY_SPECIAL_USE_FGS_SUBTYPE + FOREGROUND_SERVICE_SPECIAL_USE —
+  is the FGS KDoc "SWITCHING for targetSdk 35" path; not used here.)
+
+  Permission notes (API 34+):
+  - FOREGROUND_SERVICE: normal permission, required for any FGS.
+  - FOREGROUND_SERVICE_DATA_SYNC: must be declared AND the type must
+    match the manifest declaration, otherwise start fails with a
+    SecurityException at startForegroundService/startForeground time.
+  - POST_NOTIFICATIONS (already declared in the integrated manifest)
+    governs status-notification visibility on API 33+; the FGS itself
+    starts regardless of its grant state.
+  - No android:permission attribute on <service>: the existing
+    exported="false" declaration is correct as-is.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Copy these two elements only if a manifest lacks them (the integrated app manifest already has both). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application>
+
+        <service
+            android:name="com.archbox.session.GuestForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+    </application>
+</manifest>

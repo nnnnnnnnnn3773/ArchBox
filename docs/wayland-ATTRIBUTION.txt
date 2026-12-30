@@ -1,0 +1,48 @@
+Wayland compositor vendor attribution
+=====================================
+
+Vendored from the CronyX / Winlator (ref4ik bionic) source tree:
+  D:\procect vscode\winlator-ref4ik--bionic-ref4ik
+  app/src/main/cpp/waylandcomp + minimal app/src/main/cpp/adrenotools
+
+Note: waylandcomp/CMakeLists.txt refers to a CREDITS.md, but no such file
+exists inside waylandcomp/. The only CREDITS.md in the source native tree
+is the WFG one below (waylandcomp links a `wfg` target when present).
+
+----- app/src/main/cpp/winlator/vulkan_render/wfg/CREDITS.md (verbatim) -----
+# WFG attribution
+
+WFG (WinNative/Winlator Frame Generator) was contributed by qwertypower (DEVAR Entertainment
+LLC) and is distributed under the MIT license; see `LICENSE` in this directory.
+
+Its Vulkan compute implementation uses Dense Inverse Search optical flow, based on the published
+OF_DIS work by Till Kroeger and OpenCV's `DISOpticalFlow`, and Farneback polynomial-expansion flow,
+based on OpenCV's `calcOpticalFlowFarneback`. The Vulkan implementation and hybrid estimator are
+WFG contributions. OpenCV is Apache-2.0 licensed; its license is available at
+https://github.com/opencv/opencv/blob/5.x/LICENSE.
+
+----- LICENSE (repo root, verbatim) -----
+MIT License
+
+Copyright (c) 2023 BrunoSX
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+adrenotools (Billy Laws, BSD-2-Clause) keeps its own LICENSE file inside
+cpp/adrenotools/LICENSE. lib/linkernsbypass keeps cpp/adrenotools/lib/linkernsbypass/LICENSE.

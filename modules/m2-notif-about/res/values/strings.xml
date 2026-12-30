@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ArchBox — m2-notif-about staging additions (EN).
+
+  INTEGRATION: merge these entries into app/src/main/res/values/strings.xml.
+  Do NOT replace that file: keep the existing <string name="app_name">.
+  Every key here has a matching entry in values-ru/strings.xml (full RU).
+  Keys: notif_* = foreground-service notification + SessionServiceBridge
+  status lines; about_* = AboutLicensesScreen / AboutDialog.
+-->
+<resources>
+
+    <!-- Notification channel (GuestForegroundService.createChannel) -->
+    <string name="notif_channel_name">ArchBox guest session</string>
+    <string name="notif_channel_description">Shown while an Arch guest session is running</string>
+
+    <!-- Foreground-service notification title / text.
+         notif_title_running + notif_text_running are used by the patched
+         GuestForegroundService.buildNotification(). The *_installing /
+         *_stopping / *_failed titles carry the same variants for the
+         status line shown by GuestServiceController.updateStatus()
+         (its buildNotification() still hardcodes the title — see
+         README-INTEGRATION.md, one-line follow-up). -->
+    <string name="notif_title_running">ArchBox session running</string>
+    <string name="notif_text_running">Arch guest is running. Tap to open ArchBox.</string>
+    <string name="notif_title_installing">ArchBox: installing Linux</string>
+    <string name="notif_title_stopping">ArchBox: stopping Linux</string>
+    <string name="notif_title_failed">ArchBox: session failed</string>
+
+    <!-- SessionServiceBridge status lines (notification content text).
+         %1$s = program basename / caller-supplied provisioning detail,
+         %2$d / %1$d = guest pid. -->
+    <string name="notif_status_installing">Linux: installing rootfs…</string>
+    <string name="notif_status_installing_with_detail">Linux: %1$s</string>
+    <string name="notif_status_running">Linux: %1$s running · pid %2$d</string>
+    <string name="notif_status_guest_running">Linux: guest running · pid %1$d</string>
+    <string name="notif_status_stopping">Linux: stopping · pid %1$d</string>
+    <string name="notif_status_failed">Linux: session failed · pid %1$d</string>
+    <string name="notif_status_guest_fallback">guest</string>
+
+    <!-- About / licenses screen chrome -->
+    <string name="about_title">Open-source licenses</string>
+    <string name="about_subtitle">Licenses for ArchBox and bundled components</string>
+    <string name="about_intro">Tap a component to see a short summary of its license. Full license texts ship with each component.</string>
+    <string name="about_expand">Show details</string>
+    <string name="about_collapse">Hide details</string>
+    <string name="about_close">Close</string>
+    <string name="about_footer">These summaries are for information only and do not replace the full license text shipped with each component.</string>
+
+    <!-- ArchBox app -->
+    <string name="about_archbox_name">ArchBox</string>
+    <string name="about_archbox_license">Host application · components keep their own licenses</string>
+    <string name="about_archbox_detail">ArchBox is the Android host app in this build: it provisions an Arch Linux ARM rootfs, runs the guest session, and draws the desktop and terminal UI. This screen summarises the licenses of ArchBox and the components it bundles; it is not the full legal text of any license listed here.</string>
+
+    <!-- Arch Linux ARM packages -->
+    <string name="about_archlinux_name">Arch Linux ARM packages</string>
+    <string name="about_archlinux_license">Per-package upstream licenses (GPL, LGPL, MIT, …)</string>
+    <string name="about_archlinux_detail">Guest packages come from Arch Linux ARM repositories. Each package remains under its own upstream license — commonly GPL, LGPL, MIT, BSD or another permissive licence, depending on the package. Trademarks belong to their owners; listing a package here does not imply endorsement.</string>
+
+    <!-- libwayland -->
+    <string name="about_libwayland_name">libwayland</string>
+    <string name="about_libwayland_license">MIT</string>
+    <string name="about_libwayland_detail">Wayland client and server libraries used by the embedded compositor. libwayland is distributed under the MIT license (the Wayland terms shipped with libwayland). Copyright belongs to its contributors.</string>
+
+    <!-- libffi -->
+    <string name="about_libffi_name">libffi</string>
+    <string name="about_libffi_license">MIT</string>
+    <string name="about_libffi_detail">Foreign function interface library bundled next to libwayland-server so its DT_NEEDED entries resolve. libffi is distributed under the MIT license. Copyright belongs to the libffi contributors.</string>
+
+    <!-- adrenotools (+ bundled linkernsbypass) -->
+    <string name="about_adrenotools_name">adrenotools</string>
+    <string name="about_adrenotools_license">BSD-2-Clause</string>
+    <string name="about_adrenotools_detail">AdrenoTools and its bundled linker namespace bypass library load custom Vulkan drivers on supported Adreno GPUs. Both are distributed under the BSD 2-Clause License (Copyright © 2021 Billy Laws); redistribution must retain the copyright notice and disclaimer.</string>
+
+    <!-- Apache Commons Compress -->
+    <string name="about_commons_compress_name">Apache Commons Compress</string>
+    <string name="about_commons_compress_license">Apache-2.0</string>
+    <string name="about_commons_compress_detail">Apache Commons Compress (org.apache.commons:commons-compress), used with XZ for Java to extract the tar.xz rootfs archive. Distributed under the Apache License 2.0. Copyright belongs to the Apache Software Foundation and its contributors.</string>
+
+    <!-- XZ for Java. Bundled version is 1.7 (gradle/libs.versions.toml):
+         public domain. From 1.10 it is 0BSD. NOT Apache-2.0. -->
+    <string name="about_xz_java_name">XZ for Java</string>
+    <string name="about_xz_java_license">Public domain (1.7)</string>
+    <string name="about_xz_java_detail">XZ for Java (org.tukaani:xz) provides pure-Java .xz and .lzma decoding for the installer. The bundled 1.7 release is in the public domain; from version 1.10 XZ for Java is under the BSD Zero Clause License (0BSD). It is not Apache-2.0, unlike Commons Compress and kotlinx-coroutines. Copyright belongs to the XZ for Java authors and contributors.</string>
+
+    <!-- kotlinx-coroutines -->
+    <string name="about_coroutines_name">kotlinx-coroutines</string>
+    <string name="about_coroutines_license">Apache-2.0</string>
+    <string name="about_coroutines_detail">kotlinx-coroutines (org.jetbrains.kotlinx:kotlinx-coroutines-android) provides the coroutines used by the session layer and the service bridge. Distributed under the Apache License 2.0. Copyright belongs to JetBrains and its contributors.</string>
+
+    <!-- Jetpack Compose -->
+    <string name="about_compose_name">Jetpack Compose</string>
+    <string name="about_compose_license">Apache-2.0</string>
+    <string name="about_compose_detail">Jetpack Compose UI libraries (Compose BOM 2025.02.00), used for the shell, settings and this screen. Distributed under the Apache License 2.0. Copyright belongs to Google and its contributors.</string>
+
+</resources>

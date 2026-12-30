@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13 (API 33) per-app languages declaration.
+     Copy to app/src/main/res/xml/locales_config.xml and reference it from
+     <application android:localeConfig="@xml/locales_config"> (see
+     AndroidManifest.snippet.xml). "en" first: it matches the default
+     values/ resources shipped today. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ru" />
+</locale-config>

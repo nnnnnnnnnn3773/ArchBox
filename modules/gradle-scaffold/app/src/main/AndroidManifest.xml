@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Package/namespace is com.archbox.app, declared in app/build.gradle.kts
+     (namespace + applicationId). AGP 8.x requires it there, not in this file. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Rootfs download / installer network access. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Long-running Linux session service. On targetSdk 35 (Android 14+) the
+         service itself must declare foregroundServiceType and the matching
+         FOREGROUND_SERVICE_* permission; see the placeholder below. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Required on Android 13+ for the foreground-service notification to show. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Legacy storage access, capped to the releases that still honour it.
+         Prefer app-specific/external-files storage (no permission needed) for
+         the rootfs; MANAGE_EXTERNAL_STORAGE is only for user-consented access
+         to shared storage and must be granted from Settings > Special access. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
+    <application
+        android:allowBackup="false"
+        android:label="ArchBox"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- INTEGRATION POINT: add the real Linux-session service here when the
+             backend module is merged, e.g.
+        <service
+            android:name=".LinuxSessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Long-running Arch Linux rootfs session (proot/native launcher)" />
+        </service>
+        -->
+    </application>
+</manifest>

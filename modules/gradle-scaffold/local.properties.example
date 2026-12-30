@@ -1,0 +1,12 @@
+# Copy to "local.properties" in the project root (next to settings.gradle.kts)
+# and adjust paths for this PC. local.properties is machine-specific: never commit it.
+sdk.dir=D\:\\procect vscode\\sdkkkk\\android-sdk
+
+# Do NOT set ndk.dir -- the NDK is pinned by ndkVersion in app/build.gradle.kts
+# (27.0.12077973, installed under <sdk.dir>/ndk).
+#
+# JDK 17 is required by AGP 8.7.3. Point JAVA_HOME at the Temurin JDK 17.0.2 on
+# this PC before running gradlew, e.g. in PowerShell:
+#   $env:JAVA_HOME = "D:\procect vscode\sdkkkk\jdk-17.0.2"
+# If JAVA_HOME is unset, Gradle falls back to `java` on PATH -- make sure that
+# is JDK 17, not a newer/older release.

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    STAGING SNIPPET — merge into app/src/main/AndroidManifest.xml; do not
+    replace the manifest with this file.
+
+    Add the single attribute android:localeConfig (below) to the existing
+    <application> element (currently: allowBackup / label / supportsRtl /
+    theme). Copy res/xml/locales_config.xml to app/src/main/res/xml/ first.
+
+    Deliberately NOT included:
+      * android:autoStoreLocales — that mechanism (and the
+        androidx.appcompat LocaleManagerHandler service that implements
+        automatic store/restore behind it) is provided by AppCompat.
+        This app has NO AppCompat dependency (app/build.gradle.kts lists
+        only androidx.activity.compose / compose / core-ktx etc.), so there
+        is no such class in the APK; declaring a <service> for it would
+        reference a missing class. Per-app language persistence here is
+        manual instead: AppLocale SharedPreferences + (API 33+)
+        LocaleManager.setApplicationLocales.
+      * Any <service> entry for the system per-app-language picker.
+        See "System picker: TODO" in README-INTEGRATION.md — the
+        non-AppCompat registration contract is not yet verified
+        on-device, so no service class name is invented here.
+-->
+<application
+    android:localeConfig="@xml/locales_config"
+    android:theme="@style/Theme.ArchBox">
+    <!-- keep the existing <activity> and <service> children unchanged -->
+</application>

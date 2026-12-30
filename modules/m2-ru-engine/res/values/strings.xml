@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Engine (installer/session/terminal/provision/host) user-presentable messages.
+  Target: app/src/main/res/values/strings.xml (merge/append; do not replace app_name).
+  EN texts for engine_* installer keys are byte-identical to the EN templates in
+  com.archbox.installer.EngineMessages and to the historical hardcoded strings.
+  Keep values/ and values-ru/ in sync (same keys, same % placeholders).
+  See modules/m2-ru-engine/README.md + MANIFEST.md.
+-->
+<resources>
+    <!-- Installer exceptions (pure-Kotlin MessageKey twins; resolved at the Android boundary) -->
+    <string name="engine_unpinned_checksum">Rootfs SHA-256 is not pinned. Set InstallerConfig.pinnedSha256Hex to the SHA-256 of the exact release asset (and expectedSizeBytes), or explicitly set allowUnpinnedSha256=true for development only.</string>
+    <string name="engine_insufficient_space">Not enough free space for rootfs installation: required=%1$d bytes, available=%2$d bytes</string>
+    <string name="engine_checksum_mismatch">Rootfs SHA-256 mismatch: expected=%1$s actual=%2$s; refusing to use archive</string>
+    <string name="engine_size_mismatch">Rootfs size mismatch: expected=%1$d bytes actual=%2$d bytes</string>
+    <string name="engine_invalid_rootfs_url">Invalid rootfs URL \'%1$s\': %2$s</string>
+    <string name="engine_download_unsupported_scheme">Only http/https URLs are supported: %1$s</string>
+    <string name="engine_download_open_failed">Failed to open %1$s (resume from %2$d bytes)</string>
+    <string name="engine_download_content_range">Server sent inconsistent Content-Range for resume at %1$s bytes</string>
+    <string name="engine_download_range_rejected">Server rejected Range resume at %1$d bytes (HTTP 416)</string>
+    <string name="engine_download_unexpected_http">Unexpected HTTP %1$d downloading %2$s</string>
+    <string name="engine_download_interrupted">Download interrupted at %1$d bytes: %2$s</string>
+    <string name="engine_download_incomplete">Incomplete download: received %1$d of %2$d bytes; will resume from .part</string>
+    <string name="engine_hash_file_missing">File to hash does not exist: %1$s</string>
+    <string name="engine_archive_missing">Archive does not exist: %1$s</string>
+    <string name="engine_extraction_failed">Failed to extract %1$s: %2$s</string>
+    <string name="engine_extraction_metadata_failed">Failed to apply directory metadata in %1$s: %2$s</string>
+    <string name="engine_extraction_generation_parse">Internal error: cannot parse generation from %1$s</string>
+    <string name="engine_tar_entry_escapes">Tar entry escapes the destination directory: %1$s</string>
+    <string name="engine_tar_dir_symlink_conflict">Tar directory entry conflicts with existing symlink: %1$s</string>
+    <string name="engine_tar_dir_create_failed">Failed to create directory for tar entry: %1$s</string>
+    <string name="engine_tar_symlink_no_target">Tar symlink without target: %1$s</string>
+    <string name="engine_tar_entry_truncated">Truncated tar entry %1$s: wrote %2$d of %3$d bytes</string>
+    <string name="engine_tar_hardlink_no_target">Tar hard link without target: %1$s</string>
+    <string name="engine_tar_hardlink_empty_target">Tar hard link with empty target: %1$s</string>
+    <string name="engine_tar_hardlink_target_escapes">Tar hard link target escapes the destination: %1$s -&gt; %2$s</string>
+    <string name="engine_tar_hardlink_target_missing">Tar hard link target was not extracted before %1$s: %2$s</string>
+    <string name="engine_tar_entry_no_parent">Tar entry has no parent directory: %1$s</string>
+    <string name="engine_tar_entry_dir_conflict">Tar entry conflicts with non-empty directory: %1$s</string>
+    <string name="engine_rootfs_incomplete">Extracted rootfs is incomplete; missing required paths: %1$s</string>
+    <string name="engine_write_no_parent">Cannot write %1$s: no parent directory</string>
+    <string name="engine_provision_rootfs_missing">Rootfs directory does not exist: %1$s</string>
+    <string name="engine_provision_step_failed">Provisioning step \'%1$s\' failed: %2$s</string>
+    <!-- Provisioner / provision-plan warnings + runner structured errors -->
+    <string name="engine_provision_pacman_conf_not_regular">%1$s exists but is not a regular file; replacing it with a regular file</string>
+    <string name="engine_provision_pacman_conf_missing">%1$s was missing from the bootstrap; creating a minimal file</string>
+    <string name="engine_provision_hwdb_not_found">HWDB hook not found at %1$s; nothing masked there (bootstrap uses a different systemd hook path)</string>
+    <string name="engine_provision_hwdb_none_masked">No systemd hwdb hook was masked; package installs may invoke systemd-hwdb helpers that are unavailable under proot</string>
+    <string name="engine_provision_archbox_root_overridden">ARCHBOX_ROOT in supplied env (\'%1$s\') overridden with the rootfs being provisioned (\'%2$s\')</string>
+    <string name="engine_provision_workdir_escapes">[%1$d] %2$s: guest workingDirectory \'%3$s\' escapes the rootfs; ignoring it (executor default cwd will be used)</string>
+    <string name="engine_provision_executor_timeout">executor did not return within %1$d ms (timeout %2$d ms + grace); guest process may still be running</string>
+    <string name="engine_provision_no_result">GuestSessionManager returned no result for %1$s</string>
+    <!-- Session layer -->
+    <string name="engine_session_invalid_pid">launcher returned invalid pid=%1$d for %2$s</string>
+    <string name="engine_session_stop_failed">stop(pid=%1$d) failed: %2$s</string>
+    <string name="engine_session_still_alive">pid=%1$d still alive after SIGKILL</string>
+    <string name="engine_session_already_running">Guest session already running (pid=%1$d); call stop() first</string>
+    <string name="engine_provision_empty_command">empty command</string>
+    <string name="engine_guest_exec_failed">execGuest failed errno=%1$d (%2$s) program=%3$s argv=%4$s rootfs=%5$s</string>
+    <string name="engine_guest_exec_pre_failed">exec failed before/during execGuest for program=%1$s argv=%2$s rootfs=%3$s: %4$s</string>
+    <string name="engine_storage_home_create_failed">could not create guest home: %1$s</string>
+    <!-- Terminal -->
+    <string name="engine_terminal_create_pty_failed">createPty() failed (see logcat tag archpty)</string>
+    <string name="engine_terminal_exec_failed">forkExecOnPty(%1$s) failed (see logcat tag archpty)</string>
+    <string name="engine_terminal_no_session">No terminal session</string>
+    <string name="engine_terminal_shell_exited">Shell exited (code %1$d)</string>
+    <string name="engine_terminal_starting">Starting shell…</string>
+    <string name="engine_terminal_clear">Clear terminal</string>
+    <string name="engine_terminal_key_escape_desc">Escape key</string>
+    <string name="engine_terminal_key_ctrl_desc">Control modifier for next key</string>
+    <string name="engine_terminal_key_alt_desc">Alt modifier for next key</string>
+    <string name="engine_terminal_key_tab_desc">Tab key</string>
+    <string name="engine_terminal_key_home_desc">Home key</string>
+    <string name="engine_terminal_key_end_desc">End key</string>
+    <string name="engine_terminal_key_pgup_desc">Page up</string>
+    <string name="engine_terminal_key_pgdn_desc">Page down</string>
+    <string name="engine_terminal_key_left_desc">Arrow left</string>
+    <string name="engine_terminal_key_up_desc">Arrow up</string>
+    <string name="engine_terminal_key_down_desc">Arrow down</string>
+    <string name="engine_terminal_key_right_desc">Arrow right</string>
+    <!-- Foreground service notification + session bridge status -->
+    <string name="engine_fgs_channel_name">Archbox guest session</string>
+    <string name="engine_fgs_channel_desc">Shown while an Arch guest session is running</string>
+    <string name="engine_fgs_title">Archbox session running</string>
+    <string name="engine_fgs_text">Arch guest is running. Tap to open Archbox.</string>
+    <string name="engine_bridge_provisioning">installing rootfs…</string>
+    <string name="engine_bridge_status_provisioning">Linux: %1$s</string>
+    <string name="engine_bridge_running">Linux: %1$s running · pid %2$d</string>
+    <string name="engine_bridge_stopping">Linux: stopping · pid %1$d</string>
+    <string name="engine_bridge_session_failed">Linux: session failed · pid %1$d</string>
+    <string name="engine_bridge_guest_running">Linux: guest running · pid %1$d</string>
+    <string name="engine_bridge_guest_program">guest</string>
+    <!-- Host installer UI -->
+    <string name="engine_install_cancelled">Installation cancelled.</string>
+    <string name="engine_provision_step_pacman_conf">Provision rootfs: pacman configuration</string>
+    <string name="engine_provision_step_mirrorlist">Provision rootfs: mirrorlist</string>
+    <string name="engine_provision_step_hwdb">Provision rootfs: hwdb hook</string>
+    <string name="engine_provision_step_sudoers">Provision rootfs: sudoers</string>
+    <string name="engine_provision_step_guest_commands">Provision rootfs: guest commands</string>
+    <string name="engine_provision_step_generic">Provision rootfs</string>
+    <string name="engine_provision_step_unknown">Provision rootfs: %1$s</string>
+</resources>

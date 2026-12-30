@@ -1,0 +1,19 @@
+.gradle/
+**/build/
+app/.cxx/
+local.properties
+*.log
+hs_err*.log
+screenshots/
+modules/m1-rootfs-pin/dl/
+.gradle-local/
+*.apk
+*.aab
+.idea/
+*.iml
+.kotlin/
+captures/
+
+# Сборка Linux-образа живёт в отдельном репозитории ArchBox-rootfs
+# (rootfs-scripts/ оставлен локально для разработки, в ArchBox не коммитится).
+/rootfs-scripts/

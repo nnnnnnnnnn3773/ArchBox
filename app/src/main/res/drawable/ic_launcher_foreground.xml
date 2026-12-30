@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ArchBox adaptive-icon foreground (108x108 viewport).
+     Layered glass arch (translucent ring band) + "A" glyph + tray baseline.
+     Content kept inside the adaptive safe zone (~21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Glass arch: translucent ring band -->
+    <path
+        android:pathData="M30,84 L30,52 C30,36 42,26 54,26 C66,26 78,36 78,52 L78,84 L70,84 L70,54 C70,43 62,34 54,34 C46,34 38,43 38,54 L38,84 Z"
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.16" />
+
+    <!-- "A" glyph inside the arch -->
+    <path
+        android:pathData="M44,78 L54,44 L64,78"
+        android:fillColor="#00000000"
+        android:strokeColor="#AEE3FF"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M47.5,66 L60.5,66"
+        android:fillColor="#00000000"
+        android:strokeColor="#AEE3FF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round" />
+
+    <!-- Tray / box baseline (Arch blue accent) -->
+    <path
+        android:pathData="M26,86 L82,86"
+        android:fillColor="#00000000"
+        android:strokeColor="#1793D1"
+        android:strokeWidth="5"
+        android:strokeLineCap="round" />
+</vector>

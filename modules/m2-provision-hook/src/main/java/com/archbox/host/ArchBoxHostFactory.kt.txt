@@ -1,0 +1,115 @@
+// STAGING SNIPPET (.kt.txt — not compiled as-is; main session applies it to
+// app/src/main/java/com/archbox/host/MainActivityHost.kt, createArchBoxHost).
+// Flow B (primary, per modules/m1-provision-wire/README-INTEGRATION.md):
+// guest provisioning inside RootfsInstaller.install(), before the marker flip.
+// No sidecar needed. Flow A fallback is documented at the bottom of this file
+// and in ../README-INTEGRATION.md — use one flow, not both, for one install.
+
+package com.archbox.host
+
+import com.archbox.desktop.GuestDesktopStarter
+import com.archbox.installer.InstallerConfig
+import com.archbox.installer.Provisioner
+import com.archbox.provision.ManagerProvisionExecutor
+import com.archbox.provision.ProvisionPlan
+import com.archbox.provision.ProvisionResult
+import com.archbox.provision.ProvisionRunner
+import com.archbox.session.GuestEnv
+import com.archbox.session.GuestSessionManager
+import com.archbox.session.adapter.NativeGuestLauncher
+import java.io.File
+
+// ---------------------------------------------------------------------------
+// 1) Hook builder: ProvisionRunner.runAll via a NativeGuestLauncher-backed
+//    GuestSessionManager (ManagerProvisionExecutor). Swap point: replace
+//    ManagerProvisionExecutor(manager) with a capturing ProvisionExecutor
+//    (m1-provision-wire sketch, over NativeGuestLauncher.streamsFor /
+//    onStdout/onStderr) when that adapter lands — hook body otherwise same.
+// ---------------------------------------------------------------------------
+
+/**
+ * Builds the suspend hook handed to [InstallerConfig.guestProvisioningHook].
+ *
+ * The manager + launcher are constructed PER INVOCATION because both are
+ * bound to one generation rootfs, which is only known inside the hook.
+ * Env equality is load-bearing for ManagerProvisionExecutor: the manager's
+ * envProvider returns exactly the map the plan was built from (its
+ * `ARCHBOX_ROOT` is re-forced to [rootfs] by ProvisionPlan.build anyway).
+ * XDG_RUNTIME_DIR keeps the GuestEnv exemption (host .wayland-rt dir verbatim).
+ */
+private fun guestProvisioningHook(
+    filesDir: File,
+    log: (String) -> Unit,
+): suspend (rootfs: File) -> Boolean = { rootfs ->
+    val env = GuestEnv(rootfs, GuestDesktopStarter.runtimeDir(filesDir)).build()
+    val launcher = NativeGuestLauncher(
+        rootfs = rootfs,
+        closeStdinOnExec = true, // required when driven only via GuestSessionManager
+        logger = log,
+    )
+    val manager = GuestSessionManager(launcher, { env })
+    // File-only hook: no ProvisionReport here, so rebuild descriptors from a
+    // fresh Provisioner (deterministic defaults; report warnings not carried).
+    val plan = ProvisionPlan.build(Provisioner().guestCommands(), rootfs, env)
+    when (val result = ProvisionRunner.runAll(plan, ManagerProvisionExecutor(manager), log)) {
+        is ProvisionResult.Success -> true
+        is ProvisionResult.Failure -> {
+            log(
+                "[provision] FAILED step ${result.command.id} " +
+                    "(exit=${result.exitCode}, timedOut=${result.timedOut}): " +
+                    (result.error ?: result.stderrTail ?: "see runner log above"),
+            )
+            false // installer discards this generation; previous stays current
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2) createArchBoxHost patch (MainActivityHost.kt). Existing signature gains
+//    one trailing log parameter (default no-op — pass the app logger); the
+//    installerFactory body gains ONE line: config.copy(guestProvisioningHook).
+//    Callers that already set installerConfig.guestProvisioningHook must
+//    drop the .copy line below (or drop their own hook) — do not set both,
+//    the factory copy would silently win.
+// ---------------------------------------------------------------------------
+
+//     fun createArchBoxHost(
+//         context: Context,
+//         installerConfig: InstallerConfig = InstallerConfig(),
+//         guestProvisionLog: (String) -> Unit = {},
+//     ): ArchBoxHost {
+//         ...
+//         installerFactory = {
+//             RootfsInstaller(
+//                 filesDir = appContext.filesDir,
+//                 config = installerConfig.copy(
+//                     guestProvisioningHook = guestProvisioningHook(
+//                         filesDir = appContext.filesDir,
+//                         log = guestProvisionLog,
+//                     ),
+//                 ),
+//                 stateListener = { engine -> hostRef.get().onEngineInstallerState(engine) },
+//             )
+//         },
+//         ...
+//     }
+
+// Equivalent one-liner if the explicit executor is not needed yet:
+//     val result = ProvisionRunner.runAll(manager, rootfs, env, log)
+// (same manager/env caveats; builds the plan internally, no swap point).
+
+// ---------------------------------------------------------------------------
+// 3) Flow A fallback — ONLY if the hook wiring above is deferred. Leave
+//    guestProvisioningHook null, install() flips `current` after file steps
+//    only, and gate session start on the sidecar on EVERY startup:
+// ---------------------------------------------------------------------------
+
+//     fun guestProvisionedMarker(installer: RootfsInstaller, gen: Int): File =
+//         File(installer.archrootDir, "gen-$gen.guest-provisioned")
+//
+//     // after a ProvisionResult.Success from Flow A's post-install runAll:
+//     fun markGuestProvisioned(installer: RootfsInstaller, gen: Int) {
+//         val target = guestProvisionedMarker(installer, gen)
+//         val tmp = File(target.parentFile, ".${target.name}.tmp")
+//         tmp.writeText("ok\n"); tmp.renameTo(target)
+//     }

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ArchBox shell screens: complete Russian translations of every
+     shell_* key in res/values/strings.xml (same key set, same format
+     placeholders). Merge into app/src/main/res/values-ru/strings.xml.
+     Terminology: see TRANSLATION-NOTES.md (Linux-система in UI copy,
+     rootfs kept in technical download/extract details). -->
+<resources>
+
+    <!-- Bottom navigation tabs -->
+    <string name="shell_tab_start">Главная</string>
+    <string name="shell_tab_linux">Linux</string>
+    <string name="shell_tab_desktop">Рабочий стол</string>
+    <string name="shell_tab_settings">Настройки</string>
+
+    <!-- Start screen -->
+    <string name="shell_start_eyebrow">LINUX НА ANDROID</string>
+    <string name="shell_start_title">ArchBox</string>
+    <string name="shell_start_tagline">Полноценный рабочий стол Arch Linux прямо на вашем телефоне.</string>
+    <string name="shell_start_primary_install">Установить Linux</string>
+    <string name="shell_start_primary_open">Открыть Linux</string>
+    <string name="shell_start_note_not_installed">Один раз скачивает rootfs Arch Linux, после чего она полностью работает на этом устройстве.</string>
+    <string name="shell_start_note_installed">Ваша Linux-система готова. В любое время открывайте её на вкладке «Linux».</string>
+    <string name="shell_start_device_title">Это устройство</string>
+    <string name="shell_start_device_model">Модель</string>
+    <string name="shell_start_device_android">Android</string>
+    <string name="shell_start_android_version">%1$s (API %2$d)</string>
+    <string name="shell_start_device_architecture">Архитектура</string>
+    <string name="shell_start_system_title">Linux-система</string>
+    <string name="shell_start_status_label">Статус</string>
+    <string name="shell_start_status_installed">Установлена</string>
+    <string name="shell_start_status_not_installed">Не установлена</string>
+    <string name="shell_start_size_label">Размер на диске</string>
+    <string name="shell_start_version_label">Версия</string>
+    <string name="shell_start_no_system">На этом устройстве пока нет Linux-системы. Установите её, чтобы начать.</string>
+    <string name="shell_unknown">Неизвестно</string>
+    <string name="shell_unknown_device">Неизвестное устройство</string>
+
+    <!-- Installer screen: headlines -->
+    <string name="shell_installer_headline_idle">Установить Linux</string>
+    <string name="shell_installer_headline_downloading">Скачивание Linux</string>
+    <string name="shell_installer_headline_verifying">Проверка скачивания</string>
+    <string name="shell_installer_headline_extracting">Распаковка Linux</string>
+    <string name="shell_installer_headline_done">Linux-система готова</string>
+    <string name="shell_installer_headline_error">Не удалось установить</string>
+
+    <!-- Installer screen: subtitles -->
+    <string name="shell_installer_subtitle_idle">Нажмите «Установить Linux» на главном экране, чтобы начать. Это нужно сделать только один раз.</string>
+    <string name="shell_installer_subtitle_downloading">Не закрывайте ArchBox, пока скачивается rootfs.</string>
+    <string name="shell_installer_subtitle_verifying">Сверяем скачанное с контрольной суммой.</string>
+    <string name="shell_installer_subtitle_extracting">Распаковка rootfs (корневой файловой системы) может занять несколько минут.</string>
+    <string name="shell_installer_subtitle_done">Откройте вкладку «Linux», чтобы начать работу с терминалом.</string>
+    <string name="shell_installer_subtitle_error">На устройстве ничего не изменилось. Можно попробовать ещё раз.</string>
+
+    <!-- Installer screen: progress, stats, steps, error card -->
+    <string name="shell_installer_percent_format">%1$d%%</string>
+    <string name="shell_installer_cancel">Отменить установку</string>
+    <string name="shell_installer_progress_title">Ход установки</string>
+    <string name="shell_installer_phase_label">Этап</string>
+    <string name="shell_installer_downloaded_label">Скачано</string>
+    <string name="shell_installer_downloaded_of_format">%1$s из %2$s</string>
+    <string name="shell_installer_speed_label">Скорость</string>
+    <string name="shell_installer_phase_ready">Готово к установке</string>
+    <string name="shell_installer_phase_downloading">Скачивание</string>
+    <string name="shell_installer_phase_verifying">Проверка</string>
+    <string name="shell_installer_phase_extracting">Распаковка</string>
+    <string name="shell_installer_phase_done">Готово</string>
+    <string name="shell_installer_phase_error">Ошибка</string>
+    <string name="shell_installer_steps_title">Этапы</string>
+    <string name="shell_installer_step_download">Скачать rootfs</string>
+    <string name="shell_installer_step_verify">Проверить контрольную сумму</string>
+    <string name="shell_installer_step_extract">Распаковать rootfs</string>
+    <string name="shell_installer_cd_done">Готово</string>
+    <string name="shell_installer_cd_failed">Не удалось</string>
+    <string name="shell_installer_error_title">Ошибка установки</string>
+    <string name="shell_installer_error_default">Что-то пошло не так при установке Linux.</string>
+    <string name="shell_installer_retry">Повторить установку</string>
+
+    <!-- Terminal (Linux tab) -->
+    <string name="shell_terminal_title">Терминал Linux</string>
+    <string name="shell_terminal_subtitle">Arch Linux · rootfs</string>
+    <string name="shell_terminal_clear_cd">Очистить терминал</string>
+    <string name="shell_terminal_placeholder_title">Здесь появится терминал</string>
+    <string name="shell_terminal_placeholder_body">Модуль терминала заполняет эту область через специальный слот.</string>
+
+    <!-- Desktop screen and its floating toolbar -->
+    <string name="shell_desktop_title">Рабочий стол</string>
+    <string name="shell_desktop_subtitle">Графический сеанс Linux</string>
+    <string name="shell_desktop_toolbar_keys">Клавиши</string>
+    <string name="shell_desktop_toolbar_paste">Вставить</string>
+    <string name="shell_desktop_toolbar_fullscreen">Полный экран</string>
+    <string name="shell_desktop_toolbar_kill">Завершить</string>
+    <string name="shell_desktop_placeholder_title">Здесь появится экран рабочего стола</string>
+    <string name="shell_desktop_placeholder_body">Модуль рабочего стола заполняет эту область через специальный слот.</string>
+
+    <!-- Settings screen -->
+    <string name="shell_settings_title">Настройки</string>
+    <string name="shell_settings_edition_title">Редакция</string>
+    <string name="shell_settings_edition_full">Полная</string>
+    <string name="shell_settings_edition_lite">Облегчённая</string>
+    <string name="shell_settings_edition_full_desc">Полная среда рабочего стола с приложениями для работы, мультимедиа и разработки.</string>
+    <string name="shell_settings_edition_lite_desc">Облегчённый оконный менеджер и самое необходимое — меньше загрузка и более быстрый запуск.</string>
+    <string name="shell_settings_gpu_title">Драйвер GPU</string>
+    <string name="shell_settings_gpu_auto">Авто</string>
+    <string name="shell_settings_gpu_turnip">Turnip</string>
+    <string name="shell_settings_gpu_software">Программный</string>
+    <string name="shell_settings_gpu_auto_desc">Выбирает лучший доступный драйвер для этого устройства.</string>
+    <string name="shell_settings_gpu_turnip_desc">Открытый драйвер Vulkan для поддерживаемых GPU Adreno с наилучшей производительностью там, где он поддерживается.</string>
+    <string name="shell_settings_gpu_software_desc">Программный рендерер. Самый медленный вариант, но работает на любом устройстве.</string>
+    <string name="shell_settings_screen_scale_title">Масштаб экрана</string>
+    <string name="shell_settings_screen_scale_note">Масштабирует рабочий стол Linux. При меньших значениях больше места, при больших — крупнее текст и элементы управления.</string>
+    <string name="shell_settings_language_title">Язык</string>
+    <string name="shell_settings_language_note">ArchBox использует язык системы Android. Переводы входят в приложение; отдельного параметра языка пока нет.</string>
+    <string name="shell_settings_language_system_default">Русский (по умолчанию)</string>
+    <string name="shell_settings_licenses_label">Лицензии открытого ПО</string>
+    <string name="shell_settings_licenses_subtitle">Лицензии ArchBox и встроенных компонентов</string>
+    <string name="shell_settings_third_party_label">Уведомления третьих лиц</string>
+    <string name="shell_settings_third_party_subtitle">Уведомления о библиотеках, входящих в состав приложения</string>
+
+</resources>

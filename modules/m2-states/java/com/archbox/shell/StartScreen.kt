@@ -1,0 +1,240 @@
+package com.archbox.shell
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.archbox.app.R
+import com.archbox.shell.theme.ArchBoxTheme
+import com.archbox.shell.theme.GlassButton
+import com.archbox.shell.theme.GlassCard
+
+/**
+ * Start destination: app title, device info, rootfs status and the primary
+ * Install/Open action. Stateless — the host feeds [state] and handles
+ * [onInstallOrOpenClick] (typically: switch to the Linux tab).
+ */
+@Composable
+fun StartScreen(
+    onInstallOrOpenClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    state: StartUiState = StartUiState(),
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "ANDROID LINUX",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = "ArchBox",
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = "A complete Arch Linux desktop, running right on your phone.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        DeviceInfoCard(state = state)
+
+        RootfsStatusCard(state = state)
+
+        GlassButton(
+            text = state.primaryActionLabel,
+            onClick = onInstallOrOpenClick,
+            modifier = Modifier.fillMaxWidth(),
+            icon = if (state.rootfsInstalled) Icons.Filled.Terminal else Icons.Filled.Download,
+        )
+
+        Text(
+            text = if (state.rootfsInstalled) {
+                "Your Linux system is ready. Open it from the Linux tab any time."
+            } else {
+                "Downloads an Arch Linux rootfs once, then it runs entirely on this device."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (!state.rootfsInstalled) {
+            Text(
+                text = stringResource(R.string.shell_state_start_storage_explainer),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeviceInfoCard(state: StartUiState) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CardHeader(icon = Icons.Filled.Smartphone, title = "This device")
+            InfoRow(label = "Model", value = state.deviceModel)
+            InfoRow(
+                label = "Android",
+                value = "${state.androidVersion} (API ${state.androidSdk})",
+            )
+            InfoRow(label = "Architecture", value = state.abi)
+        }
+    }
+}
+
+@Composable
+private fun RootfsStatusCard(state: StartUiState) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.rootfsInstalled) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = "Linux system",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            InfoRow(
+                label = "Status",
+                value = if (state.rootfsInstalled) "Installed" else "Not installed",
+            )
+            if (state.rootfsInstalled) {
+                InfoRow(
+                    label = "Size on disk",
+                    value = state.rootfsSizeBytes?.let { formatBytes(it) } ?: "Unknown",
+                )
+                InfoRow(
+                    label = "Version",
+                    value = state.rootfsVersion ?: "Unknown",
+                )
+            } else {
+                Text(
+                    text = "No Linux rootfs on this device yet. Install one to get started.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardHeader(icon: ImageVector, title: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Start - not installed")
+@Composable
+private fun StartScreenPreviewNotInstalled() {
+    ArchBoxTheme {
+        StartScreen(
+            onInstallOrOpenClick = {},
+            state = StartUiState(
+                rootfsInstalled = false,
+                deviceModel = "Pixel 8",
+                androidVersion = "15",
+                androidSdk = 35,
+                abi = "arm64-v8a",
+            ),
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Start - installed (dark)")
+@Composable
+private fun StartScreenPreviewInstalledDark() {
+    ArchBoxTheme(darkTheme = true) {
+        StartScreen(
+            onInstallOrOpenClick = {},
+            state = StartUiState(
+                rootfsInstalled = true,
+                rootfsSizeBytes = 1_240_000_000L,
+                rootfsVersion = "2024.12.01",
+                deviceModel = "Pixel 8",
+                androidVersion = "15",
+                androidSdk = 35,
+                abi = "arm64-v8a",
+            ),
+        )
+    }
+}

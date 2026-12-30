@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RU twins of every engine_* key in ../values/strings.xml (same % placeholders).
+  Installer-key RU texts are byte-identical to EngineMessages RU templates.
+  Keep in sync — see modules/m2-ru-engine/README.md + MANIFEST.md.
+-->
+<resources>
+    <!-- Installer exceptions -->
+    <string name="engine_unpinned_checksum">SHA-256 образа rootfs не закреплена. Укажите в InstallerConfig.pinnedSha256Hex SHA-256 именно этого файла релиза (и expectedSizeBytes) или явно задайте allowUnpinnedSha256=true только для разработки.</string>
+    <string name="engine_insufficient_space">Недостаточно свободного места для установки rootfs: требуется %1$d байт, доступно %2$d байт</string>
+    <string name="engine_checksum_mismatch">Несовпадение SHA-256 rootfs: ожидался %1$s, получен %2$s; архив использоваться не будет</string>
+    <string name="engine_size_mismatch">Несовпадение размера rootfs: ожидался %1$d байт, получен %2$d байт</string>
+    <string name="engine_invalid_rootfs_url">Недопустимый URL rootfs \'%1$s\': %2$s</string>
+    <string name="engine_download_unsupported_scheme">Поддерживаются только URL http/https: %1$s</string>
+    <string name="engine_download_open_failed">Не удалось открыть %1$s (возобновление с %2$d байт)</string>
+    <string name="engine_download_content_range">Сервер прислал некорректный Content-Range для возобновления с %1$s байт</string>
+    <string name="engine_download_range_rejected">Сервер отклонил возобновление с %1$d байт (HTTP 416)</string>
+    <string name="engine_download_unexpected_http">Неожиданный HTTP %1$d при загрузке %2$s</string>
+    <string name="engine_download_interrupted">Загрузка прервана на %1$d байт: %2$s</string>
+    <string name="engine_download_incomplete">Загрузка не завершена: получено %1$d из %2$d байт; продолжение будет с .part</string>
+    <string name="engine_hash_file_missing">Файл для вычисления хеша не существует: %1$s</string>
+    <string name="engine_archive_missing">Архив не существует: %1$s</string>
+    <string name="engine_extraction_failed">Не удалось извлечь %1$s: %2$s</string>
+    <string name="engine_extraction_metadata_failed">Не удалось применить метаданные каталогов в %1$s: %2$s</string>
+    <string name="engine_extraction_generation_parse">Внутренняя ошибка: не удаётся определить поколение из %1$s</string>
+    <string name="engine_tar_entry_escapes">Элемент tar выходит за пределы каталога назначения: %1$s</string>
+    <string name="engine_tar_dir_symlink_conflict">Элемент каталога tar конфликтует с существующей сим-ссылкой: %1$s</string>
+    <string name="engine_tar_dir_create_failed">Не удалось создать каталог для элемента tar: %1$s</string>
+    <string name="engine_tar_symlink_no_target">Сим-ссылка tar без целевого объекта: %1$s</string>
+    <string name="engine_tar_entry_truncated">Обрезанный элемент tar %1$s: записано %2$d из %3$d байт</string>
+    <string name="engine_tar_hardlink_no_target">Жёсткая ссылка tar без целевого объекта: %1$s</string>
+    <string name="engine_tar_hardlink_empty_target">Жёсткая ссылка tar с пустым целевым объектом: %1$s</string>
+    <string name="engine_tar_hardlink_target_escapes">Целевой объект жёсткой ссылки tar выходит за пределы назначения: %1$s -&gt; %2$s</string>
+    <string name="engine_tar_hardlink_target_missing">Целевой объект жёсткой ссылки tar не был извлечён до %1$s: %2$s</string>
+    <string name="engine_tar_entry_no_parent">У элемента tar нет родительского каталога: %1$s</string>
+    <string name="engine_tar_entry_dir_conflict">Элемент tar конфликтует с непустым каталогом: %1$s</string>
+    <string name="engine_rootfs_incomplete">Извлечённый rootfs неполон; отсутствуют обязательные пути: %1$s</string>
+    <string name="engine_write_no_parent">Не удаётся записать %1$s: нет родительского каталога</string>
+    <string name="engine_provision_rootfs_missing">Каталог rootfs не существует: %1$s</string>
+    <string name="engine_provision_step_failed">Шаг provisioning «%1$s» завершился с ошибкой: %2$s</string>
+    <!-- Provisioner / provision-plan warnings + runner structured errors -->
+    <string name="engine_provision_pacman_conf_not_regular">%1$s существует, но не является обычным файлом; замена обычным файлом</string>
+    <string name="engine_provision_pacman_conf_missing">%1$s отсутствовал в bootstrap; создаётся минимальный файл</string>
+    <string name="engine_provision_hwdb_not_found">Хук HWDB не найден по пути %1$s; там ничего не маскируется (в bootstrap другой путь хука systemd)</string>
+    <string name="engine_provision_hwdb_none_masked">Ни один хук hwdb systemd не был замаскирован; установка пакетов может вызывать помощники systemd-hwdb, недоступные под proot</string>
+    <string name="engine_provision_archbox_root_overridden">ARCHBOX_ROOT из переданного окружения (\'%1$s\') заменён на провизионируемый rootfs (\'%2$s\')</string>
+    <string name="engine_provision_workdir_escapes">[%1$d] %2$s: гостевой рабочий каталог \'%3$s\' выходит за пределы rootfs; игнорируется (будет использован каталог исполнителя по умолчанию)</string>
+    <string name="engine_provision_executor_timeout">исполнитель не завершился за %1$d мс (тайм-аут %2$d мс + запас); гостевой процесс может всё ещё работать</string>
+    <string name="engine_provision_no_result">GuestSessionManager не вернул результат для %1$s</string>
+    <!-- Session layer -->
+    <string name="engine_session_invalid_pid">Запускатель вернул недопустимый pid=%1$d для %2$s</string>
+    <string name="engine_session_stop_failed">Остановка (pid=%1$d) завершилась с ошибкой: %2$s</string>
+    <string name="engine_session_still_alive">pid=%1$d всё ещё активен после SIGKILL</string>
+    <string name="engine_session_already_running">Гостевая сессия уже работает (pid=%1$d); сначала вызовите stop()</string>
+    <string name="engine_provision_empty_command">пустая команда</string>
+    <string name="engine_guest_exec_failed">execGuest завершился с ошибкой errno=%1$d (%2$s), программа=%3$s, argv=%4$s, rootfs=%5$s</string>
+    <string name="engine_guest_exec_pre_failed">exec завершился с ошибкой до/во время execGuest для программы=%1$s, argv=%2$s, rootfs=%3$s: %4$s</string>
+    <string name="engine_storage_home_create_failed">не удалось создать домашний каталог гостя: %1$s</string>
+    <!-- Terminal -->
+    <string name="engine_terminal_create_pty_failed">Не удалось создать PTY (см. logcat, тег archpty)</string>
+    <string name="engine_terminal_exec_failed">Не удалось выполнить forkExecOnPty(%1$s) (см. logcat, тег archpty)</string>
+    <string name="engine_terminal_no_session">Нет сессии терминала</string>
+    <string name="engine_terminal_shell_exited">Оболочка завершилась (код %1$d)</string>
+    <string name="engine_terminal_starting">Запускается оболочка…</string>
+    <string name="engine_terminal_clear">Очистить терминал</string>
+    <string name="engine_terminal_key_escape_desc">Клавиша Escape</string>
+    <string name="engine_terminal_key_ctrl_desc">Модификатор Control для следующей клавиши</string>
+    <string name="engine_terminal_key_alt_desc">Модификатор Alt для следующей клавиши</string>
+    <string name="engine_terminal_key_tab_desc">Клавиша Tab</string>
+    <string name="engine_terminal_key_home_desc">Клавиша Home</string>
+    <string name="engine_terminal_key_end_desc">Клавиша End</string>
+    <string name="engine_terminal_key_pgup_desc">Страница вверх</string>
+    <string name="engine_terminal_key_pgdn_desc">Страница вниз</string>
+    <string name="engine_terminal_key_left_desc">Стрелка влево</string>
+    <string name="engine_terminal_key_up_desc">Стрелка вверх</string>
+    <string name="engine_terminal_key_down_desc">Стрелка вниз</string>
+    <string name="engine_terminal_key_right_desc">Стрелка вправо</string>
+    <!-- Foreground service notification + session bridge status -->
+    <string name="engine_fgs_channel_name">Гостевая сессия Archbox</string>
+    <string name="engine_fgs_channel_desc">Показывается, когда работает гостевая сессия Arch</string>
+    <string name="engine_fgs_title">Сессия Archbox работает</string>
+    <string name="engine_fgs_text">Гостевая система Arch работает. Нажмите, чтобы открыть Archbox.</string>
+    <string name="engine_bridge_provisioning">установка rootfs…</string>
+    <string name="engine_bridge_status_provisioning">Linux: %1$s</string>
+    <string name="engine_bridge_running">Linux: %1$s работает · pid %2$d</string>
+    <string name="engine_bridge_stopping">Linux: останавливается · pid %1$d</string>
+    <string name="engine_bridge_session_failed">Linux: сессия завершилась с ошибкой · pid %1$d</string>
+    <string name="engine_bridge_guest_running">Linux: гость работает · pid %1$d</string>
+    <string name="engine_bridge_guest_program">гость</string>
+    <!-- Host installer UI -->
+    <string name="engine_install_cancelled">Установка отменена.</string>
+    <string name="engine_provision_step_pacman_conf">Настройка rootfs: конфигурация pacman</string>
+    <string name="engine_provision_step_mirrorlist">Настройка rootfs: список зеркал</string>
+    <string name="engine_provision_step_hwdb">Настройка rootfs: хук hwdb</string>
+    <string name="engine_provision_step_sudoers">Настройка rootfs: sudoers</string>
+    <string name="engine_provision_step_guest_commands">Настройка rootfs: гостевые команды</string>
+    <string name="engine_provision_step_generic">Настройка rootfs</string>
+    <string name="engine_provision_step_unknown">Настройка rootfs: %1$s</string>
+</resources>

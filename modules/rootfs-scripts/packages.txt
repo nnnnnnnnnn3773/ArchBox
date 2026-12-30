@@ -1,0 +1,74 @@
+# packages.txt -- Arch Linux ARM (aarch64) rootfs package selection for archbox.
+#
+# Format (parsed by build-rootfs.sh):
+#   [section]           section header, one of: base, wayland-desktop,
+#                       x11-compat, full
+#   name  # reason      package name is the FIRST whitespace-separated token;
+#                       everything after it is a comment and is ignored.
+#                       Blank lines and full-line comments are ignored.
+#                       Duplicates are removed, order is preserved.
+#
+# Editions:
+#   --lite  = [base] + [wayland-desktop]
+#   --full  = [base] + [wayland-desktop] + [x11-compat] + [full]
+#
+# Every package below must exist in the Arch Linux ARM aarch64 repos, or
+# pacstrap fails the whole build. Check a candidate with:
+#   pacman -Si <name>     (on Arch/ALARM, or in the build container)
+#
+# Deliberately absent from every section:
+#   linux-* kernel packages -- the Android device provides the kernel.
+#   phase/polkit/seat stacks -- no logind/seat in the proot spike (see README).
+#   web browsers              -- install on demand in the guest, keeps lite small.
+
+[base]
+base                  # ALARM base system: glibc, coreutils, filesystem layout; pulls in systemd (shipped, not PID 1 in the spike)
+systemd               # init/user-manager binaries present in the image; PID 1 use is a later milestone (see README)
+archlinuxarm-keyring  # Arch Linux ARM signing keys so pacman-key --populate archlinuxarm works offline
+pacman                # package manager for first-boot updates and on-demand extras inside the guest
+sudo                  # archbox admin access; provision.sh writes a scoped passwordless rule
+openssh               # ssh client for debugging; sshd is available but never auto-started
+curl                  # HTTPS fetch/debug tool for provisioning and first boot
+ca-certificates       # TLS trust store so pacman and curl can verify mirror certificates
+nano                  # small in-guest terminal editor for quick fixes; the larger vim is --full only
+
+[wayland-desktop]
+mesa                  # OpenGL/Vulkan drivers; Mesa llvmpipe (CPU) is the expected renderer under proot, there is no vendor-GPU path
+vulkan-icd-loader     # Vulkan loader only, no vendor ICD assumed; lets tools probe the Mesa software Vulkan driver
+wayland               # libwayland client/server runtime used by every Wayland process in the guest
+weston                # reference Wayland compositor; fallback and manual nested-testing compositor
+labwc                 # lightweight wlroots stacking compositor; intended default desktop-lite compositor
+xwayland              # X11 bridge server so legacy X11 apps run on the Wayland compositor (X clients are --full or on-demand)
+foot                  # small native Wayland terminal: fast start, low memory, the desktop-lite terminal
+dbus                  # session-bus daemon binaries; a session bus is started by the launcher/compositor, no system bus under proot
+pipewire              # modern audio/video server core; the app/host supplies the real audio backend later
+pipewire-pulse        # PulseAudio-compatible endpoint so legacy apps/games get audio (never co-install the pulseaudio server)
+wireplumber           # PipeWire session and policy manager: routing/volume defaults for the guest session
+ttf-dejavu            # broad-coverage fallback fonts for terminals and applications
+fontconfig            # font discovery/matching/cache used across the foot/labwc/GTK stack
+xdg-utils             # xdg-open/xdg-mime so links and files follow registered handlers
+xdg-user-dirs         # standard ~/Desktop, ~/Downloads, ... locations; provision.sh also pre-creates them
+mako                  # Wayland notification daemon; small footprint, expected on any desktop
+
+# X11 compatibility clients. Requires xwayland above, which is installed in
+# BOTH editions; this section only adds X11 clients/diagnostics and is
+# therefore --full only.
+[x11-compat]
+xterm                 # fallback X11 terminal if the Wayland/foot path ever fails
+xorg-xdpyinfo         # diagnose Xwayland display, DPI and dimensions from inside the guest
+xorg-xwininfo         # inspect Xwayland windows while debugging legacy X11 applications
+xcursor-themes        # standard X11 cursors for Xwayland clients; the Wayland host still owns the real pointer
+
+# Extra weight: only installed with --full, on top of [x11-compat].
+[full]
+git                   # source control for in-guest development and tinkering
+vim                   # full-screen editor upgrade from nano; kept out of lite to save space
+python                # scripting/runtime for guest tooling installed or run later
+man-db                # manual-page reader (pairs with man-pages below)
+man-pages             # offline documentation; deliberately omitted from lite for size
+adwaita-icon-theme    # icon-theme fallback for GTK applications installed later
+grim                  # Wayland screenshot capture
+slurp                 # screenshot region selection, companion to grim
+wlr-randr             # inspect/adjust Wayland outputs while debugging nested compositors
+pavucontrol           # graphical volume control for PipeWire/Pulse; pulls in the GTK stack, hence --full only
+htop                  # interactive process viewer for in-guest debugging

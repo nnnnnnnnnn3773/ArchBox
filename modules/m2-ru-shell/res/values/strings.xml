@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ArchBox shell screens: canonical (English) strings.
+     Merge these shell_* entries into app/src/main/res/values/strings.xml
+     (keep the existing app_name entry). Every user-visible shell string
+     has a shell_* key here; see TRANSLATION-NOTES.md for exclusions
+     (preview-only fixtures, internal animation labels, unit symbols). -->
+<resources>
+
+    <!-- Bottom navigation tabs -->
+    <string name="shell_tab_start">Start</string>
+    <string name="shell_tab_linux">Linux</string>
+    <string name="shell_tab_desktop">Desktop</string>
+    <string name="shell_tab_settings">Settings</string>
+
+    <!-- Start screen -->
+    <string name="shell_start_eyebrow">ANDROID LINUX</string>
+    <string name="shell_start_title">ArchBox</string>
+    <string name="shell_start_tagline">A complete Arch Linux desktop, running right on your phone.</string>
+    <string name="shell_start_primary_install">Install Linux</string>
+    <string name="shell_start_primary_open">Open Linux</string>
+    <string name="shell_start_note_not_installed">Downloads an Arch Linux rootfs once, then it runs entirely on this device.</string>
+    <string name="shell_start_note_installed">Your Linux system is ready. Open it from the Linux tab any time.</string>
+    <string name="shell_start_device_title">This device</string>
+    <string name="shell_start_device_model">Model</string>
+    <string name="shell_start_device_android">Android</string>
+    <string name="shell_start_android_version">%1$s (API %2$d)</string>
+    <string name="shell_start_device_architecture">Architecture</string>
+    <string name="shell_start_system_title">Linux system</string>
+    <string name="shell_start_status_label">Status</string>
+    <string name="shell_start_status_installed">Installed</string>
+    <string name="shell_start_status_not_installed">Not installed</string>
+    <string name="shell_start_size_label">Size on disk</string>
+    <string name="shell_start_version_label">Version</string>
+    <string name="shell_start_no_system">No Linux rootfs on this device yet. Install one to get started.</string>
+    <string name="shell_unknown">Unknown</string>
+    <string name="shell_unknown_device">Unknown device</string>
+
+    <!-- Installer screen: headlines -->
+    <string name="shell_installer_headline_idle">Install Linux</string>
+    <string name="shell_installer_headline_downloading">Downloading Linux</string>
+    <string name="shell_installer_headline_verifying">Verifying download</string>
+    <string name="shell_installer_headline_extracting">Extracting Linux</string>
+    <string name="shell_installer_headline_done">Linux is ready</string>
+    <string name="shell_installer_headline_error">Install failed</string>
+
+    <!-- Installer screen: subtitles -->
+    <string name="shell_installer_subtitle_idle">Press Install on the start screen to begin. This only happens once.</string>
+    <string name="shell_installer_subtitle_downloading">Keep ArchBox open while the rootfs downloads.</string>
+    <string name="shell_installer_subtitle_verifying">Checking the download against its checksum.</string>
+    <string name="shell_installer_subtitle_extracting">Unpacking the root filesystem. This can take a few minutes.</string>
+    <string name="shell_installer_subtitle_done">Open the Linux tab to start using your terminal.</string>
+    <string name="shell_installer_subtitle_error">Nothing was changed on your device. You can try again.</string>
+
+    <!-- Installer screen: progress, stats, steps, error card -->
+    <string name="shell_installer_percent_format">%1$d%%</string>
+    <string name="shell_installer_cancel">Cancel install</string>
+    <string name="shell_installer_progress_title">Progress</string>
+    <string name="shell_installer_phase_label">Phase</string>
+    <string name="shell_installer_downloaded_label">Downloaded</string>
+    <string name="shell_installer_downloaded_of_format">%1$s of %2$s</string>
+    <string name="shell_installer_speed_label">Speed</string>
+    <string name="shell_installer_phase_ready">Ready</string>
+    <string name="shell_installer_phase_downloading">Downloading</string>
+    <string name="shell_installer_phase_verifying">Verifying</string>
+    <string name="shell_installer_phase_extracting">Extracting</string>
+    <string name="shell_installer_phase_done">Done</string>
+    <string name="shell_installer_phase_error">Error</string>
+    <string name="shell_installer_steps_title">Steps</string>
+    <string name="shell_installer_step_download">Download rootfs</string>
+    <string name="shell_installer_step_verify">Verify checksum</string>
+    <string name="shell_installer_step_extract">Extract rootfs</string>
+    <string name="shell_installer_cd_done">Done</string>
+    <string name="shell_installer_cd_failed">Failed</string>
+    <string name="shell_installer_error_title">Install failed</string>
+    <string name="shell_installer_error_default">Something went wrong while installing Linux.</string>
+    <string name="shell_installer_retry">Retry install</string>
+
+    <!-- Terminal (Linux tab) -->
+    <string name="shell_terminal_title">Linux terminal</string>
+    <string name="shell_terminal_subtitle">Arch Linux · rootfs</string>
+    <string name="shell_terminal_clear_cd">Clear terminal</string>
+    <string name="shell_terminal_placeholder_title">Terminal view will appear here</string>
+    <string name="shell_terminal_placeholder_body">The terminal module fills this surface via the content slot.</string>
+
+    <!-- Desktop screen and its floating toolbar -->
+    <string name="shell_desktop_title">Desktop</string>
+    <string name="shell_desktop_subtitle">Graphical Linux session</string>
+    <string name="shell_desktop_toolbar_keys">Keys</string>
+    <string name="shell_desktop_toolbar_paste">Paste</string>
+    <string name="shell_desktop_toolbar_fullscreen">Full</string>
+    <string name="shell_desktop_toolbar_kill">Kill</string>
+    <string name="shell_desktop_placeholder_title">Desktop surface will appear here</string>
+    <string name="shell_desktop_placeholder_body">The desktop module fills this surface via the slot.</string>
+
+    <!-- Settings screen -->
+    <string name="shell_settings_title">Settings</string>
+    <string name="shell_settings_edition_title">Edition</string>
+    <string name="shell_settings_edition_full">Full</string>
+    <string name="shell_settings_edition_lite">Lite</string>
+    <string name="shell_settings_edition_full_desc">Complete desktop environment with productivity, media and development tools.</string>
+    <string name="shell_settings_edition_lite_desc">Lightweight window manager and essentials — smaller download, faster start.</string>
+    <string name="shell_settings_gpu_title">GPU driver</string>
+    <string name="shell_settings_gpu_auto">Auto</string>
+    <string name="shell_settings_gpu_turnip">Turnip</string>
+    <string name="shell_settings_gpu_software">Software</string>
+    <string name="shell_settings_gpu_auto_desc">Pick the best available driver for this device.</string>
+    <string name="shell_settings_gpu_turnip_desc">Open-source Vulkan driver for supported Adreno GPUs. Best performance where supported.</string>
+    <string name="shell_settings_gpu_software_desc">Software renderer. Slowest, but works on every device.</string>
+    <string name="shell_settings_screen_scale_title">Screen scale</string>
+    <string name="shell_settings_screen_scale_note">Scales the Linux desktop. Lower values show more room, higher values make text and controls larger.</string>
+    <string name="shell_settings_language_title">Language</string>
+    <string name="shell_settings_language_note">ArchBox follows your Android system language. Translations ship with the app; there is no separate setting yet.</string>
+    <string name="shell_settings_language_system_default">English (system default)</string>
+    <string name="shell_settings_licenses_label">Open-source licenses</string>
+    <string name="shell_settings_licenses_subtitle">Licenses for ArchBox and bundled components</string>
+    <string name="shell_settings_third_party_label">Third-party notices</string>
+    <string name="shell_settings_third_party_subtitle">Notices for libraries this app includes</string>
+
+</resources>

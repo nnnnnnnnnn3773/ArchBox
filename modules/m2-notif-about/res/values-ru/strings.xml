@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ArchBox — m2-notif-about staging (RU, full translation).
+
+  INTEGRATION: copy this file to app/src/main/res/values-ru/strings.xml
+  (create the values-ru folder if needed). Every key matches
+  values/strings.xml 1:1; proper names (libwayland, libffi, package
+  coordinates) intentionally stay unchanged.
+-->
+<resources>
+
+    <!-- Notification channel (GuestForegroundService.createChannel) -->
+    <string name="notif_channel_name">Гостевая сессия ArchBox</string>
+    <string name="notif_channel_description">Отображается, пока работает гостевая система Arch</string>
+
+    <!-- Foreground-service notification title / text -->
+    <string name="notif_title_running">Работает сессия ArchBox</string>
+    <string name="notif_text_running">Гостевая система Arch работает. Нажмите, чтобы открыть ArchBox.</string>
+    <string name="notif_title_installing">ArchBox: установка Linux</string>
+    <string name="notif_title_stopping">ArchBox: завершение работы Linux</string>
+    <string name="notif_title_failed">ArchBox: сбой сессии</string>
+
+    <!-- SessionServiceBridge status lines (notification content text).
+         %1$s = имя программы / пояснение вызывающей стороны при установке,
+         %2$d / %1$d = pid гостевой сессии. -->
+    <string name="notif_status_installing">Linux: установка rootfs…</string>
+    <string name="notif_status_installing_with_detail">Linux: %1$s</string>
+    <string name="notif_status_running">Linux: %1$s работает · pid %2$d</string>
+    <string name="notif_status_guest_running">Linux: гостевая система работает · pid %1$d</string>
+    <string name="notif_status_stopping">Linux: завершение работы · pid %1$d</string>
+    <string name="notif_status_failed">Linux: сбой сессии · pid %1$d</string>
+    <string name="notif_status_guest_fallback">гостевая система</string>
+
+    <!-- About / licenses screen chrome -->
+    <string name="about_title">Лицензии с открытым исходным кодом</string>
+    <string name="about_subtitle">Лицензии ArchBox и встроенных компонентов</string>
+    <string name="about_intro">Нажмите на компонент, чтобы увидеть краткое описание его лицензии. Полные тексты лицензий поставляются вместе с каждым компонентом.</string>
+    <string name="about_expand">Показать подробности</string>
+    <string name="about_collapse">Скрыть подробности</string>
+    <string name="about_close">Закрыть</string>
+    <string name="about_footer">Эти описания приведены только для сведения и не заменяют полный текст лицензии, поставляемый вместе с каждым компонентом.</string>
+
+    <!-- ArchBox app -->
+    <string name="about_archbox_name">ArchBox</string>
+    <string name="about_archbox_license">Хост-приложение · у компонентов свои лицензии</string>
+    <string name="about_archbox_detail">ArchBox — Android-приложение, выступающее хостом в этой сборке: оно устанавливает rootfs Arch Linux ARM, запускает гостевую сессию и рисует рабочий стол и интерфейс терминала. Этот экран кратко описывает лицензии ArchBox и встроенных в него компонентов; он не является полным юридическим текстом ни одной из перечисленных здесь лицензий.</string>
+
+    <!-- Arch Linux ARM packages -->
+    <string name="about_archlinux_name">Пакеты Arch Linux ARM</string>
+    <string name="about_archlinux_license">Лицензии пакетов по отдельности (GPL, LGPL, MIT, …)</string>
+    <string name="about_archlinux_detail">Гостевые пакеты берутся из репозиториев Arch Linux ARM. Каждый пакет остаётся под собственной лицензией вышестоящего проекта — обычно GPL, LGPL, MIT, BSD или другая разрешительная лицензия, в зависимости от пакета. Товарные знаки принадлежат их владельцам; упоминание пакета здесь не означает одобрения.</string>
+
+    <!-- libwayland -->
+    <string name="about_libwayland_name">libwayland</string>
+    <string name="about_libwayland_license">MIT</string>
+    <string name="about_libwayland_detail">Клиентские и серверные библиотеки Wayland, используемые встроенным композитором. libwayland распространяется по лицензии MIT (условия Wayland, поставляемые вместе с libwayland). Авторские права принадлежат его участникам.</string>
+
+    <!-- libffi -->
+    <string name="about_libffi_name">libffi</string>
+    <string name="about_libffi_license">MIT</string>
+    <string name="about_libffi_detail">Библиотека foreign function interface, поставляемая рядом с libwayland-server, чтобы разрешались его записи DT_NEEDED. libffi распространяется по лицензии MIT. Авторские права принадлежат участникам libffi.</string>
+
+    <!-- adrenotools (+ bundled linkernsbypass) -->
+    <string name="about_adrenotools_name">adrenotools</string>
+    <string name="about_adrenotools_license">BSD-2-Clause</string>
+    <string name="about_adrenotools_detail">AdrenoTools и входящая в него библиотека обхода пространств имён линкера загружают пользовательские драйверы Vulkan на поддерживаемых GPU Adreno. Оба компонента распространяются по лицензии BSD 2-Clause (Copyright © 2021 Billy Laws); при распространении необходимо сохранять уведомление об авторских правах и отказ от гарантий.</string>
+
+    <!-- Apache Commons Compress -->
+    <string name="about_commons_compress_name">Apache Commons Compress</string>
+    <string name="about_commons_compress_license">Apache-2.0</string>
+    <string name="about_commons_compress_detail">Apache Commons Compress (org.apache.commons:commons-compress) используется вместе с XZ for Java для распаковки архива rootfs в формате tar.xz. Распространяется по лицензии Apache License 2.0. Авторские права принадлежат Apache Software Foundation и её участникам.</string>
+
+    <!-- XZ for Java. Bundled version is 1.7: public domain; from 1.10 0BSD. NOT Apache-2.0. -->
+    <string name="about_xz_java_name">XZ for Java</string>
+    <string name="about_xz_java_license">Общественное достояние (1.7)</string>
+    <string name="about_xz_java_detail">XZ for Java (org.tukaani:xz) обеспечивает чистое Java-декодирование форматов .xz и .lzma для установщика. Поставляемый релиз 1.7 находится в общественном достоянии; начиная с версии 1.10 XZ for Java распространяется по лицензии BSD Zero Clause License (0BSD). В отличие от Commons Compress и kotlinx-coroutines, это не Apache-2.0. Авторские права принадлежат авторам и участникам XZ for Java.</string>
+
+    <!-- kotlinx-coroutines -->
+    <string name="about_coroutines_name">kotlinx-coroutines</string>
+    <string name="about_coroutines_license">Apache-2.0</string>
+    <string name="about_coroutines_detail">kotlinx-coroutines (org.jetbrains.kotlinx:kotlinx-coroutines-android) предоставляет корутины, используемые слоем сессий и мостом службы. Распространяется по лицензии Apache License 2.0. Авторские права принадлежат JetBrains и её участникам.</string>
+
+    <!-- Jetpack Compose -->
+    <string name="about_compose_name">Jetpack Compose</string>
+    <string name="about_compose_license">Apache-2.0</string>
+    <string name="about_compose_detail">Библиотеки пользовательского интерфейса Jetpack Compose (Compose BOM 2025.02.00), используемые оболочкой, настройками и этим экраном. Распространяются по лицензии Apache License 2.0. Авторские права принадлежат Google и его участникам.</string>
+
+</resources>

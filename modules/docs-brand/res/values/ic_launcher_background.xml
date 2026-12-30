@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ArchBox adaptive-icon background: deep Arch-blue solid.
+     To switch to a gradient later, point <background> in
+     mipmap-anydpi-v26/ic_launcher*.xml at a drawable instead. -->
+<resources>
+    <color name="ic_launcher_background">#0B2239</color>
+</resources>

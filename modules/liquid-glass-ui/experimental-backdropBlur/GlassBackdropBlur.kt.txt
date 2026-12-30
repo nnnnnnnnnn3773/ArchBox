@@ -1,0 +1,64 @@
+// =============================================================================
+// EXPERIMENTAL — DO NOT COMPILE YET. This file is intentionally named `.kt.txt`
+// so the default (:liquid-glass-ui) build never sees it.
+//
+// It is the `Modifier.backdropBlur`-based version of `liquidGlass`, for the day
+// ArchBox moves to Compose ui >= 1.14.0-alpha03 (the first version that ships
+// `androidx.compose.ui.draw.backdropBlur` + `BackdropBlurScope`; BOM 2024.10.01
+// / ui 1.7.5 does not have it — see README-INTEGRATION.md "Version reality check").
+//
+// To adopt later:
+//   1. Bump the Compose BOM to one mapping ui >= 1.14.0-alpha03, compileSdk >= 35.
+//   2. Rename this file to GlassBackdropBlur.kt and move it into
+//      src/main/java/com/archbox/ui/glass/theme/.
+//   3. In theme/Glass.kt, make the composable `liquidGlass(...)` delegate its blur
+//      step to `backdropBlurred(radius, shape)` below instead of replaying the
+//      recorded GraphicsLayer, and drop LocalGlassBackdropLayer recording from
+//      LiquidGlassBackground (keep it only if you also want the capture path on
+//      older ui, e.g. build flavors per ui version — that needs two source sets).
+//   4. Re-test on API 31/32 (uniform radius), API 33+ (spatial radii/grain) and < 31.
+//
+// Saturation note: even on ui 1.14, AndroidX `backdropBlur` has no
+// `colorControls(...)` — `BackdropBlurScope` exposes blur radius/grain only.
+// The Kyant/Miuix `colorControls(brightness, contrast, saturation)` is their own
+// library API, which we do not depend on. On the new API, saturation of the
+// *backdrop* needs `GraphicsLayerScope.backdropRenderEffect` (also 1.14-alpha03+)
+// chained with a colour-matrix effect, or simply the tint below (what this
+// snippet does). Keep `saturationColorMatrix()` from Glass.kt for that.
+// =============================================================================
+package com.archbox.ui.glass.theme
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.backdropBlur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+
+/**
+ * Applies a true backdrop blur clipped to [shape]: content drawn before this
+ * modifier (in the same host view) is blurred inside the shape, content drawn
+ * after it (padding, children, text) stays sharp. No-op below API 31, where the
+ * translucent [tint] drawn by the caller is the whole effect.
+ *
+ * Requires ui >= 1.14.0-alpha03. The demo below mirrors the AndroidX docs example:
+ * backdropBlur first, then a translucent frosted fill on top.
+ */
+fun Modifier.backdropBlurredGlass(
+    shape: Shape,
+    blurRadius: Dp,
+    tint: Color,
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return this.background(tint, shape)
+    }
+    return this
+        .backdropBlur(blurRadius, BlurredEdgeTreatment(shape))
+        // Translucent frosted fill drawn sharp on top of the blurred backdrop.
+        // To also keep the specular rim + soft shadow from Glass.kt, split that
+        // drawBehind block into a `liquidGlassFillOnly(shape, tint)` helper and
+        // chain it here instead of `background`.
+        .background(tint, shape)
+}

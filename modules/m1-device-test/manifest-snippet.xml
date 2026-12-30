@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ArchBox LoaderProbeActivity manifest entry (staging snippet).
+
+  Integrator step (see README.md): paste the <activity> element below
+  inside <application> in EITHER
+    (a) app/src/debug/AndroidManifest.xml -- preferred: debug source
+        set, auto-merged into debug builds only, never ships in release:
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application>
+                  ...the <activity> element below...
+              </application>
+          </manifest>
+    (b) app/src/main/AndroidManifest.xml -- works, but then the probe
+        ships in release builds too; do not do this without a ticket.
+
+  android:exported="false" is deliberate (hidden probe, no launcher
+  icon, not reachable by other apps). It is still startable from the
+  host for testing:
+      adb shell am start -n com.archbox.app/com.archbox.debugprobe.LoaderProbeActivity
+  NOTE: a few Android versions enforce exported even for adb-shell
+  callers and answer "Permission Denial ... not exported". If that
+  happens on your device, flip exported to "true" ONLY in the debug
+  source-set manifest (option a) and rebuild -- never in the main
+  manifest. See README.md "Limitations".
+
+  Class file: LoaderProbeActivity.kt in this directory
+  (package com.archbox.debugprobe; copy into the app module as
+  src/main/java/... or src/debug/java/.../com/archbox/debugprobe/).
+-->
+<activity
+    android:name="com.archbox.debugprobe.LoaderProbeActivity"
+    android:exported="false"
+    android:excludeFromRecents="true"
+    android:label="ArchBox loader probe" />
