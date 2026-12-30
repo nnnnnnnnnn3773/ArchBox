@@ -1,232 +1,212 @@
-# M1-TODO — remaining M1 integration, by dependency order
+# M1-TODO — оставшиеся работы, по порядку зависимостей
 
-Updated 2026-12-30 (staging copy in `modules/m2-docs/`). Facts are from the
-integrated tree `E:\linux arm\app\src\main\` as read on 2026-12-30. Items go
-top-down: do not start the next one until the previous is green. Acceptance
-commands are kept with each item; on-device criteria use
-`modules/tests/on-device/` scripts.
+Обновлено 2026-12-30 (staging-копия в `modules/m3-docs/`). Факты —
+из интегрированного дерева `E:\linux arm\app\src\main\` и устройства,
+как прочитано 2026-12-30. Пункты идут сверху вниз: следующий не
+начинать, пока предыдущий не зелёный. Команды приёмки — с каждым
+пунктом; на устройстве — скрипты `modules/tests/on-device/`.
+Блокер запуска гостя и его замена — [manual-map-design.md](manual-map-design.md).
 
-## Status summary
+## Сводка статусов
 
-| # | Item | State |
+| # | Пункт | Состояние |
 | --- | --- | --- |
-| 1 | Pin rootfs SHA/size/URL | ✅ done (code + live download verified) |
-| 1b | Strip-1 tarball handling | ✅ done (code) |
-| 1c | hwdb mask path + pacman sandbox keys | ✅ done (code; device acceptance in #7) |
-| 2 | Wire installer completion in host | ✅ done (host↔installer plugged) |
-| 3 | Provision guest commands execution in flow | ⬜ remaining (plans/runner exist, not invoked) |
-| 4 | PTY bash via guest loader + terminal slot | ⬜ remaining (modules exist, slot placeholder) |
-| 5 | Trap Tier0 answers | ✅ code done — **not device-tested** |
-| 6 | Desktop labwc first frame + desktop slot | ⬜ remaining (host exists, slot placeholder) |
-| 6b | Glass real blur | ⬜ deferred to m1-glass fix |
-| 7 | Device end-to-end install run | ⬜ remaining |
+| 1 | Pin rootfs SHA/size/URL | ✅ done (код + живая сверка) |
+| 1b | Strip-1 тарбола | ✅ done (код) |
+| 1c | hwdb-маска + sandbox-ключи pacman | ✅ done (код; приёмка на устройстве — в #7) |
+| 2 | Подключение installer в хосте | ✅ done |
+| 2b | RU (локализация + выбор языка) | ✅ done (код; хардкод-строки Compose — остаток, см. ниже) |
+| 3 | Исполнение гостевых provision-команд в потоке | ⬜ осталось: hook-код готов, фабрика хоста его не ставит |
+| 4 | PTY bash + слот терминала | ✅ слот подключён; ⬜ гостевой запуск ждёт manual-map (M3b) |
+| 5 | Trap Tier0-ответы | ✅ код; ⬜ device-smoke перенесён на manual-map путь |
+| 6 | Desktop labwc первый кадр + слот | ✅ слот подключён; ⬜ первый кадр ждёт гостевого запуска (M3d) |
+| 6b | Настоящий blur в Glass | ⬜ отложен до m1-glass fix |
+| 7 | Device e2e install | ✅ install с запинного proot-distro на устройстве; ⬜ e2e install из **своего** образа + гостевой прогон целиком |
+| 8 | Manual-map загрузчик | ⬜ в работе: M3a true / M3b bash / M3c pacman / M3d labwc — [manual-map-design.md](manual-map-design.md) §5 |
 
-## 1. Pin rootfs — ✅ DONE — owner: `installer`
+## 1. Pin rootfs — ✅ DONE — владелец: `installer`
 
-- [x] Pinned in `app/.../installer/RootfsInstaller.kt:30-38`:
-  `DEFAULT_ROOTFS_URL` = versioned proot-distro v4.34.2 asset
-  `archlinux-aarch64-pd-v4.34.2.tar.xz` (never a `latest` redirect),
+- [x] Запинено в `app/.../installer/RootfsInstaller.kt:30-38`:
+  `DEFAULT_ROOTFS_URL` = версионный ассет proot-distro v4.34.2
+  `archlinux-aarch64-pd-v4.34.2.tar.xz` (никогда не `latest`),
   `PINNED_ROOTFS_SHA256_HEX` =
   `dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81`,
-  `PINNED_ROOTFS_SIZE_BYTES` = `163_892_644`.
-  Source: `docs/pinned-rootfs.md` (GitHub release-asset digest + `HEAD`
-  Content-Length; live re-verification 2026-12-30: downloaded, hash
-  matched, `PASS`, copy deleted; script `verify-pin.ps1`).
-- [x] Installer fails closed on unpinned config by design
-  (`InstallerConfig`, `RootfsInstaller.kt:66-76`); defaults now pass the pin.
+  `PINNED_ROOTFS_SIZE_BYTES` = `163_892_644`. Источник —
+  `docs/pinned-rootfs.md`; живая ре-верификация 2026-12-30 пройдена.
+- [x] Unpinned-конфиг фейлится closed по дизайну
+  (`RootfsInstaller.kt:105-114`); дефолты проходят pin сам.
 
-### 1b. Strip-1 — ✅ DONE (code)
+### 1b. Strip-1 — ✅ DONE (код)
 
 - [x] `InstallerConfig.stripFirstComponent = true`
-  (`RootfsInstaller.kt:90`; comment `:86-89`: proot-distro tarballs wrap
-  everything under `archlinux-aarch64/`), applied in extraction
-  (`stripFirstComponentIfNeeded` `:828-829`, `stripFirstComponent` `:1113`).
-  This supersedes `docs/m1-research-report.md` §2.4, which described the
-  older no-strip state.
+  (`RootfsInstaller.kt:100`), применяется при распаковке
+  (`stripFirstComponentIfNeeded` `:910-911`, сама функция `:1253-1254`).
+  Устаревший no-strip текст в `docs/m1-research-report.md` §2.4
+  перекрыт этим.
 
-### 1c. hwdb + sandbox fixes — ✅ DONE (code; device proof in #7)
+### 1c. hwdb + sandbox — ✅ DONE (код; доказательство на устройстве — в #7)
 
-- [x] Sandbox: `ProvisionerConfig.pacmanOptions` =
-  `DisableSandboxFilesystem`, `DisableSandboxSyscalls`
-  (`app/.../installer/Provisioner.kt:33-37`). Note: bare keys, as written
-  by the provisioner; research (`m1-research-report.md` §1.3) verified the
-  keys exist in pacman 7.1 and suggested `= yes` — bare-vs-`= yes`
-  acceptance is still to be proven by a `pacman -Syu` on device (#7).
-- [x] hwdb mask: first entry is the real shipped path
-  `usr/share/libalpm/hooks/25-systemd-hwdb.hook` (systemd 263-1),
-  legacy names kept harmless (`Provisioner.kt:38-44`). Supersedes the
-  wrong paths flagged in `m1-research-report.md` §1.5.
-- [x] File steps run inside install: `RootfsInstaller.kt:367-371` calls
-  `provisioner.apply(...)` under `config.runProvisioning` (default true).
+- [x] Sandbox: `pacmanOptions = DisableSandboxFilesystem,
+  DisableSandboxSyscalls` (`installer/Provisioner.kt:37`). Голые ключи
+  без `= yes` — приемлемость ещё доказывается `pacman -Syu` на
+  устройстве (#7/M3c), как и прежде.
+- [x] hwdb-маска по настоящему пути
+  `usr/share/libalpm/hooks/25-systemd-hwdb.hook` (`Provisioner.kt:40`;
+  неверные пути из research §1.5 перекрыты).
+- [x] Файловые шаги внутри install: `provisioner.apply` под
+  `config.runProvisioning` (`RootfsInstaller.kt:385-389`).
 
-## 2. Wire installer completion — ✅ DONE — owner: `shell` (host) + `installer`
+## 2. Подключение installer в хосте — ✅ DONE — владелец: `shell` (host) + `installer`
 
-- [x] Live host in the entry point: `MainActivity` creates the host via
-  `createArchBoxHost(applicationContext)` and shows `MainActivityHost`
-  (`app/.../app/MainActivity.kt:16,23`); `host.close()` on destroy unless
-  changing configuration (`:28-31`).
-- [x] `RootfsInstaller(filesDir)` factory with `stateListener` →
-  `host.onEngineInstallerState`
-  (`app/.../host/MainActivityHost.kt:149-155`).
-- [x] Engine `InstallerState` → shell `InstallerUiState` mapping incl. a
-  4th "Provision rootfs" step (`app/.../host/ArchBoxHost.kt`,
-  `InstallerUiStateMapper`, `buildSteps`/`provisioningLabel`).
-- [x] `startState.rootfsInstalled` driven by real detection:
-  `LaunchedEffect(host) { host.refreshRootfs() }`
-  (`MainActivityHost.kt:92-94`) over `<filesDir>/archroot`
-  (`ArchBoxHost.kt` `RootfsDetector`); install/retry/cancel wired
-  (`MainActivityHost.kt:105-107` → `ArchBoxHost.startInstall/retryInstall/cancelInstall`,
-  IO dispatcher + `SimpleCancellationToken`).
-- [x] On `Ready`: start state flipped to installed and re-detected for
-  size/version (`ArchBoxHost.onEngineInstallerState`).
-- Acceptance (host wiring): app builds and launches on device (see README,
-  V2352A / Android 16, screenshots). Full install-to-`Ready` on a clean
-  device rootfs remains part of #7.
+- [x] Живой хост в точке входа: `MainActivity` создаёт
+  `createArchBoxHost(applicationContext)` (`app/MainActivity.kt:63`).
+- [x] Фабрика инсталлятора с `stateListener → host.onEngineInstallerState`
+  (`host/MainActivityHost.kt:198-204`).
+- [x] Маппинг `InstallerState → InstallerUiState` с шагом
+  «Provision rootfs» (`host/ArchBoxHost.kt:389`, `InstallerUiStateMapper`),
+  detect/install/retry/cancel подключены.
 
-## 3. Provision guest commands execution in flow — ⬜ REMAINING — owner: `session` (+ `native-loader`)
+### 2b. RU — ✅ DONE (код)
 
-- [ ] Execute the guest provisioning commands **in the install/host flow**,
-  after `Ready` (or as an explicit post-install step): order from
-  `Provisioner.guestCommands()` / `provision/ProvisionPlan.kt` —
-  `pacman-key --init` → `pacman-key --populate archlinuxarm` →
-  `useradd --create-home --shell /bin/bash --groups wheel archbox` →
-  `usermod --lock archbox`. (For the proot-distro tarball the keyring is
-  pre-populated at build, `docs/m1-research-report.md` §2.4 — re-running
-  is harmless.) File steps already run in install (#1c).
-- [x] Building blocks exist (not yet invoked from the flow):
-  `NativeGuestLauncher` implements `GuestLauncher` over
-  `NativeLoader.execGuest` (`session/adapter/NativeGuestLauncher.kt:63,177`),
-  `GuestSessionManager.runProvisioningCommands`
-  (`session/GuestSessionManager.kt:200`), and a fail-fast
-  `ProvisionRunner`/`ProvisionExecutor` (`provision/ProvisionRunner.kt`,
-  `provision/ProvisionExecutor.kt:154`). Grep of `host/` and `app/` shows
-  no construction/call site — that call site is this item.
-- [ ] `GuestEnv` from `Ready.rootfsDir` with
-  `waylandRuntimeDir = File(filesDir, ".wayland-rt")` (contract with
-  `WaylandSession`, see architecture.md), `shimPath` decided (#4),
-  `ARCHBOX_EXEMPT_PREFIX=<filesDir>/.wayland-rt` in `extra` if needed.
-- Acceptance (in guest, via launcher once wired):
+- [x] Ресурсы: `app/src/main/res/values-ru/strings.xml` есть; выбор
+  языка RU/EN/System — `locale/AppLocale.kt:16-17,60`, применяется в
+  `attachBaseContext` (`app/MainActivity.kt:79-81`).
+- [ ] Остаток (не блокер): хардкод-строки Compose не затронуты
+  `AppLocale` (прямо сказано в `AppLocale.kt:47-49`) — перевод
+  выносится в `strings.xml` постепенно; в UI-документации не
+  утверждать, что весь шелл уже локализован.
+
+## 3. Гостевые provision-команды в потоке — ⬜ ОСТАЛОСЬ — владелец: `session` (+ `native-loader`, `host`)
+
+- [x] Hook-код готов: `InstallerConfig.guestProvisioningHook`
+  (`RootfsInstaller.kt:87-94`, `null` = старое поведение) вызывается
+  после файловых шагов и **до** флипа маркера `current` (`:393-405`,
+  флип `:408-422`); `false`/throw отбрасывает новое поколение.
+  Тест есть: `RootfsInstallerGuestHookTest` (`app/src/test/.../tests/`).
+- [ ] **Hook не ставится фабрикой хоста:** `createArchBoxHost`
+  (`host/MainActivityHost.kt:185-204`) строит `InstallerConfig()`
+  по умолчанию, где hook — `null` (`RootfsInstaller.kt:94`), и
+  прокидывает его в `RootfsInstaller(filesDir, config, stateListener)`
+  (`MainActivityHost.kt:199-203`). Работа: в фабрике передать config
+  с hook'ом, который в госте исполняет порядок из
+  `Provisioner.guestCommands()` (`Provisioner.kt:190-214`:
+  `pacman-key --init` → `pacman-key --populate <keyring>` → `useradd`
+  → `usermod --lock`) через runner
+  (`provision/ProvisionExecutor.kt`, `GuestSessionManager`).
+- [ ] Зависимость: hook исполняется в госте, а гостевой запуск сейчас
+  блокирует SIGSYS на `execve(ld-linux)` — функционально пункт
+  закрывается только после manual-map M3a/M3b
+  ([manual-map-design.md](manual-map-design.md) §1, §5).
+  Записывать установку hook'а раньше — можно, зелёной приёмки без
+  M3 не будет.
+- Приёмка (в госте, после M3):
   ```bash
-  pacman-key --list-keys   # archlinuxarm keyring visible
-  id archbox               # wheel group, home /home/archbox
-  sudo -n true             # passwordless sudo from sudoers.d/archbox
+  pacman-key --list-keys   # виден ключ archlinuxarm
+  id archbox               # группа wheel, домашний каталог /home/archbox
+  sudo -n true             # беспарольный sudo из sudoers.d/archbox
   ```
-  Host: every provisioning exit code 0 in order; non-zero stops the flow
-  and is diagnosable via `NativeLoader.lastError()`.
+  На хосте: каждый exit-код 0 по порядку; ненулевой останавливает
+  поток и диагностируется через `NativeLoader.lastError()`.
 
-## 4. PTY bash + terminal slot — ⬜ REMAINING — owner: `terminal` (+ `native-loader`, `session`, `shell`)
+## 4. PTY bash + слот терминала — ✅ слот / ⬜ запуск — владелец: `terminal` (+ `native-loader`, M3)
 
-- [x] Module-level pieces exist: `TermSession` + `NativePty`
-  (`terminal/`), `GuestPtyLauncher` (`terminal/GuestPtyLauncher.kt`),
-  `TerminalHost` binding a session into the shell slot
-  (`terminal/host/TerminalHost.kt:99`), `TerminalSessionFactory`
-  (`terminal/host/TerminalSessionFactory.kt`).
-- [ ] **Slot not plugged:** `MainActivity` passes no `terminalContent`
-  override to `MainActivityHost`, so the default
-  `TerminalPlaceholderContent()` shows (`host/MainActivityHost.kt:85`);
-  `ArchBoxApp` defaults the same way (`shell/ArchBoxApp.kt:91`).
-  `MainActivity.kt:12-14` still says terminal/desktop slots are
-  "plugged in during M1/M4 integration (placeholders until then)".
-- [ ] Verify the PTY path goes through the guest loader
-  (`ld-linux` + `GuestEnv`), not the host-`execvp` path in
-  `app/src/main/cpp/pty.c` `forkExecOnPty` (flagged in the old
-  architecture doc); session must live outside the composable so it
-  survives tab switches.
-- [ ] Shim delivery: decide `LD_PRELOAD` path — CMake `libarchshim.so`
-  from `nativeLibraryDir` vs copied
-  `<rootfs>/usr/local/lib/libarchbox-shim.so` (test name in
-  `ReferencePathRewrite.kt`); set `ARCHBOX_EXEMPT_PREFIX`.
-- Acceptance:
+- [x] **Слот подключён:** `MainActivity` передаёт `terminalContent`
+  (`app/MainActivity.kt:118-129` → `TerminalHost`), сессия стартует
+  сама после детекта rootfs (`:97-113`), строится в
+  `startGuestShell` (`:279-305`) из `GuestEnv` (`:290-293`).
+  Пока сессия `null`, UI честно показывает плейсхолдер (`:126-128`).
+- [ ] Гостевой путь PTY должен идти через manual-map загрузчик
+  (M3b), а не через `execve(ld-linux)`: текущий нативный путь —
+  `cpp/loader/loader.c:360-363`, он блокируется SIGSYS (§1
+  manual-map-design). Владельческий пункт M3b, не отдельная работа.
+- [ ] Shim-доставка под manual-map: `shimPath` в `GuestEnv`
+  (`session/GuestEnv.kt:31,55`) при старте шелла не выставляется
+  (`MainActivity.kt:290-293` — без `LD_PRELOAD`); решить путь
+  `libarchshim.so` (CMake `cpp/CMakeLists.txt:38`, библиотека,
+  не исполняемый файл) и `ARCHBOX_EXEMPT_PREFIX=<filesDir>/.wayland-rt`.
+- Приёмка: команды manual-map M3b (`echo hello; id; /usr/bin/id`,
+  `check-bash.sh → RESULT: PASS`) + регрессия юнитов:
   ```powershell
-  .\gradlew.bat :app:testDebugUnitTest   # 76 executions green, no regression
-  ```
-  ```bash
-  # inside the guest terminal:
-  echo hello; uname -a; id; bash --version | head -1
-  # canonical: modules/tests/on-device/check-bash.sh -> RESULT: PASS (check-bash)
+  .\gradlew.bat :app:testDebugUnitTest
   ```
 
-## 5. Trap Tier0 answers — ✅ CODE DONE, ⬜ NOT DEVICE-TESTED — owner: `m1-trap` (native-loader)
+## 5. Trap Tier0 — ✅ КОД / ⬜ НЕ ПРОТЕСТИРОВАН НА УСТРОЙСТВЕ — владелец: `native-loader`
 
-- [x] Tier0 implemented in the integrated tree
-  (`app/src/main/cpp/loader/trap.c`, `arch_trap_default_answer`):
-  identity getters/setters with cached fake ids (`ARCHBOX_IDS`),
-  `capget/capset` fakes, `uname` pass-through+patch, privileged ops
-  (`mount`, `umount2`, `pivot_root`, module/kexec family) `-EPERM`,
-  `unshare`/`setns` `-EPERM` (deliberately not fake-success),
-  `clone3` `-ENOSYS` (glibc/musl fall back to `clone()` — correct),
-  `seccomp` `-EINVAL`, `chroot` fake-root no-op, `prctl` subset,
-  SIGSYS sequester in `rt_sigaction`/`rt_sigprocmask`. Design record:
-  `docs/m1-trap.md` (implemented-vs-TODO table).
-- [ ] Remaining TODOs from `docs/m1-trap.md` (not Tier0-blocking):
-  `mknod/mknodat` still `-ENOSYS` (device `-EPERM` + FIFO placeholder
-  TODO), fake-success `mount` for guest-local tmpfs under `$ARCHBOX_ROOT`
-  TODO, `clone3` emulation TODO.
-- [ ] **Device smoke test still owed** (`docs/m1-trap.md` "Untested on
-  device"): guest `id`, `uname -a`, `capsh --print`, setuid drops,
-  `pacman -Syu` start; check `arch_trap_is_installed()` / `archbox-trap nr=`
-  log lines — a silent no-op when seccomp is unavailable is an
-  environment defect, not success. Trap install points: loader (pre-exec)
-  and shim constructor (post-exec); filter survives exec, handler does not.
-- Acceptance: as above on device + #4 regression (`check-bash.sh` PASS).
+- [x] Tier0 в дереве: `cpp/loader/trap.c`, `arch_trap_install` (`:1495`),
+  таблица ответов и дизайн — `docs/m1-trap.md:16-41`.
+- [x] Осознанное отступление от исходного Tier0-плана: identity-
+  семейство **убрано из фильтра** — на устройстве trapping getuid
+  убивал `/bin/true` SIGSYS (159) из-за сброса обработчика на execve
+  (`trap.c:186-192`). Остались filter-only ERRNO-ответы
+  (`trap.c:1433-1448`); handler-ответы identity остаются в коде для
+  shim/manual-map пути.
+- [ ] Device-smoke перенесён на manual-map: после M3a прогнать гостевые
+  `id`, `uname -a`, `capsh --print`, setuid-дропы, старт `pacman -Syu`;
+  следить за строками `archbox-trap nr=` — тихий no-op при недоступном
+  seccomp (`trap.c:1555-1564`) это дефект окружения, не успех.
+  Трап-установка до `execve` и конструктором shim описана в
+  `docs/m1-trap.md:169-173`.
+- Оставшиеся TODO из `docs/m1-trap.md:39-41` (не блокеры Tier0):
+  `mknod/mknodat` по-прежнему `-ENOSYS`; fake-success `mount` для
+  guest-local tmpfs; эмуляция `clone3`.
 
-## 6. Desktop labwc first frame + desktop slot — ⬜ REMAINING — owner: `wayland` (+ `shell`)
+## 6. Desktop labwc + слот — ✅ слот / ⬜ первый кадр — владелец: `wayland` (+ manual-map, M3d)
 
-- [x] Host pieces exist: `WaylandSession` (`wayland/WaylandSession.java`)
-  used by `desktop/DesktopHost.kt:112`, `GuestDesktopStarter`
-  (`desktop/GuestDesktopStarter.kt`).
-- [ ] **Slot not plugged:** `MainActivity` passes no
-  `desktopSurfaceContent` override → default `DesktopPlaceholderContent()`
-  (`host/MainActivityHost.kt:86`); toolbar callbacks
-  (keyboard/clipboard/fullscreen/kill) default to no-ops (`:79-82`).
-- [ ] Attach `WaylandSession` in the desktop slot (`cfg.logDir` set) and
-  launch the guest compositor (`/usr/bin/labwc` direct exec — no
-  `labwc.service` exists, `docs/m1-research-report.md` §1.6) as a Wayland
-  client with `WAYLAND_DISPLAY=wayland-0`,
-  `XDG_RUNTIME_DIR=<filesDir>/.wayland-rt` (exactly the dir `wnwayland`
-  listens in; fixed socket `wayland-0`).
-- [ ] Wire toolbar: keyboard → `WaylandSession.sendKey`, clipboard
-  round-trip, fullscreen, kill → `GuestSessionManager.stop()`;
-  `onFirstFrame` as readiness signal (`FIRST_FRAME_TIMEOUT_MS=60_000`).
-- Acceptance:
-  ```bash
-  WAYLAND_DISPLAY=wayland-0 weston-info 2>&1 | head -20   # or wl-info
-  ```
-  ```powershell
-  adb logcat -s WaylandSession:V | Select-String 'session started|first frame'
-  ```
-  Manual: Desktop tab shows labwc's first frame, window moves,
-  touch/keyboard arrive; `modules/tests/on-device/check-wayland.sh` →
-  `RESULT: PASS`.
+- [x] **Слот подключён:** `desktopSurfaceContent → DesktopHost`
+  (`app/MainActivity.kt:130-137`), тулбар — клавиатура/буфер/
+  фулскрин/kill (`:138-141`, тела `:222-271`), гостевой старт —
+  `startGuestDesktop` (`:166-220`, env через `GuestEnv.build()`
+  `:197-201` с `waylandRuntimeDir` из `GuestDesktopStarter`).
+- [ ] Первый кадр — после manual-map (M3d). Замечание к текущему
+  стартеру: он запускает `dbus-launch --exit-with-session labwc`
+  (`MainActivity.kt:203-207`), а research фиксирует прямой exec
+  `/usr/bin/labwc` без `labwc.service`
+  (`docs/m1-research-report.md` §1.6) — при приёмке M3d решить,
+  нужен ли dbus-launch-обёртка конкретике wlroots, задокументировать.
+- Приёмка — manual-map M3d: лог `session started|first frame`,
+  `weston-info` по сокету, ручная проверка окна/touch/клавиатуры,
+  `check-wayland.sh → RESULT: PASS`.
 
-### 6b. Glass real blur — ⬜ DEFERRED to m1-glass fix
+### 6b. Glass настоящий блюр — ⬜ ОТЛОЖЕН до m1-glass fix
 
-- [ ] Integrated glass (`shell/theme/Glass.kt:83-121`, `liquidGlass`) is
-  translucent fill + hairline border + specular highlight only — no
-  `RenderEffect` blur. Real backdrop blur exists only in staging
-  `modules/m1-glass-upgrade/` (`ArchGlass.kt` `createBlurEffect`) and is
-  **not integrated**; do not claim blur in UI docs until the m1-glass fix
-  lands and is device-checked (API 31+ `RenderEffect` guard included there).
+- [ ] Интегрированный glass (`shell/theme/Glass.kt:83-121`,
+  `liquidGlass`) — только полупрозрачная заливка + бордер + блик,
+  `RenderEffect`-блюра в теме нет. Настоящий блюр — только в staging
+  `modules/m1-glass-upgrade/`, не интегрирован; не утверждать блюр в
+  UI-доках до его приземления и проверки на устройстве.
 
-## 7. Device end-to-end install run — ⬜ REMAINING — owner: `tests` (+ all above)
+## 7. Device e2e install — ✅ запинный образ / ⬜ свой образ + гостевой прогон
 
-- [ ] Full run on a clean rootfs on at least one target device
-  (Android 13+; separately verify exec/mmap from `filesDir` and the
-  vendor seccomp policy): `adb install -r` → install to `Ready` →
-  provision guest commands (#3) → PTY bash (#4) → trap smoke (#5) →
-  `pacman -Q` / transaction → labwc first frame (#6) → clipboard round-trip.
-  Launch-only verification is done (V2352A / Android 16, screenshots in
-  `screenshots/`); this item is the guest e2e run, which has not happened.
-- [ ] Record every finding (trap log, exit codes, `NativeLoader.lastError`)
-  in the checklist sign-off; breaking syscalls/paths feed the next #5
-  iteration instead of being silently omitted. On-device scripts:
+- [x] Install на устройстве с запинного proot-distro тарбола доходит
+  до `Ready` (pin/strip/файловый provisioning — §1, §1b, §1c).
+- [ ] **E2E install из собственного образа** (ArchBox-rootfs, см.
+  README «Два репозитория»): чистый инсталл → provision-хук (#3) →
+  PTY bash (M3b) → `pacman` → labwc первый кадр (M3d) → буфер обмена.
+  Гостевой прогон целиком на устройстве ещё не случался — блокируется
+  manual-map (#8).
+- [ ] Каждая находка (trap-лог, exit-коды, `NativeLoader.lastError()`)
+  записывается в sign-off; ломающие syscall/пути уходят в следующую
+  итерацию #5, а не молча опускаются. Скрипты:
   `modules/tests/on-device/check-bash.sh`, `check-pacman.sh`,
   `check-wayland.sh`, `check-net.sh`.
-- Acceptance:
+- Приёмка:
   ```bash
   adb logcat -c
   adb shell am start -n com.archbox.app/.app.MainActivity
   sh check-bash.sh; sh check-pacman.sh; sh check-wayland.sh; sh check-net.sh
   ```
-  M1 closes when all four print `RESULT: PASS`, guest `pacman -Syu` runs
-  natively (no proot), and unit tests stay 76/76 green.
+  M1 закрывается, когда все четыре напечатают `RESULT: PASS`,
+  `pacman -Syu` идёт нативно и юниты остаются зелёными.
+
+## 8. Manual-map загрузчик — ⬜ В РАБОТЕ (M3) — владелец: `native-loader`
+
+Полный дизайн, риски и fallback proot — 
+[manual-map-design.md](manual-map-design.md). Кратко:
+
+- [ ] M3a: `/usr/bin/true` через manual-map, `status=0` в
+  `LoaderProbeManual` (§5 дизайна).
+- [ ] M3b: bash в PTY + внешний `/usr/bin/id` (re-entry при гостевом
+  `execve`, §2 дизайна).
+- [ ] M3c: `pacman -Q`/`pacman -Sy` старт транзакции.
+- [ ] M3d: labwc первый кадр.
+- [ ] Точка решения по proot-fallback — после M3a (дизайн §6).

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ArchBox manual-map debug probe -- DEBUG SOURCE SET ONLY.
+
+  Integrator: paste the <activity> element below inside the existing
+  <application> block of app/src/debug/AndroidManifest.xml (next to the
+  LoaderProbeActivity entry -- this snippet merges with it; do NOT
+  create a second <manifest>/<application>). The activity class itself
+  (LoaderProbeManualActivity.kt, this staging directory) goes to
+  app/src/debug/java/com/archbox/debugprobe/.
+
+  WHY android:exported="true" (debug source set only, NEVER src/main):
+  on Android 16, `adb shell am start` against a non-exported activity
+  is refused with "Permission Denial: ... not exported" (verified
+  on-device), so the probe could not be launched from the host at all.
+  exported=true *in the debug source set* is the workaround: the
+  src/debug manifest is merged only into debug variants, so release
+  builds never ship this entry point. Do not copy this entry into
+  src/main/AndroidManifest.xml under any circumstances -- in a release
+  build an exported, UI-less probe activity would be an unauthenticated
+  entry point any app could start.
+-->
+<activity
+    android:name="com.archbox.debugprobe.LoaderProbeManualActivity"
+    android:exported="true"
+    android:excludeFromRecents="true"
+    android:label="ArchBox manual-map probe" />

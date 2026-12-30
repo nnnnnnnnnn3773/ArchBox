@@ -47,6 +47,15 @@ target_include_directories(archaudio PRIVATE audio)
 target_link_libraries(archaudio log aaudio)
 target_link_options(archaudio PRIVATE "LINKER:-z,max-page-size=16384")
 
+# Manual-map loader (modules/m3-manualmap): maps guest ELF + ld.so in-process
+# and jumps to ld.so entry with the trap handler already installed — the
+# execve-free path that survives platform-seccomp SIGSYS traps (99/293).
+add_library(archmanual SHARED manualmap/map_load.c loader/trap.c)
+target_include_directories(archmanual PRIVATE manualmap loader)
+target_compile_definitions(archmanual PRIVATE _GNU_SOURCE=1)
+target_link_libraries(archmanual log dl)
+target_link_options(archmanual PRIVATE "LINKER:-z,max-page-size=16384")
+
 # SysV IPC emulation shim (modules/m2-sysv; compile-checked here, guest
 # deployment needs a glibc-linked build — see modules/m2-sysv/INTEGRATION.md).
 add_library(archsysvshim SHARED sysv/sysv_shim.c sysv/sysvshm.c)
