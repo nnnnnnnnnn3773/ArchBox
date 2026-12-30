@@ -1,6 +1,7 @@
 package com.archbox.terminal
 
 import androidx.annotation.StringRes
+import com.archbox.ManualLoader
 import com.archbox.app.R
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -163,10 +164,10 @@ class TermSession(
             NativePty.setWinsize(masterFd, rows, cols)
         }
 
-        val childPid = NativePty.forkExecOnPty(
+        val childPid = launchOnPty(
             masterFd = masterFd,
             slaveName = slaveName,
-            argv = command.toTypedArray(),
+            command = command,
             env = envArray,
             cwd = cwd,
         )
@@ -184,6 +185,72 @@ class TermSession(
             .apply { isDaemon = true; start() }
         waiterThread = Thread({ waiterLoop() }, "archpty-waiter-$childPid")
             .apply { isDaemon = true; start() }
+    }
+
+    /**
+     * Launches [command] on the PTY slave. Guest-shaped argv
+     * (`<rootfs>/lib/ld-linux-... --library-path <dirs> <rootfs><prog> ...`,
+     * as built by GuestArgvBuilder) goes through the manual-map loader
+     * in-process (setsid/ctty/cwd in the fork child): a kernel execve
+     * of the guest ld.so would reset the SIGSYS trap handler and die
+     * on glibc's first set_robust_list. Anything else keeps the host
+     * [NativePty.forkExecOnPty] path.
+     */
+    private fun launchOnPty(
+        masterFd: Int,
+        slaveName: String,
+        command: List<String>,
+        env: Array<String>,
+        cwd: String,
+    ): Int {
+        val rootfs = guestLdRootfs(command.firstOrNull() ?: "")
+        if (rootfs != null && command.size >= 4 && command[1] == "--library-path") {
+            val hostTarget = command[3]
+            if (hostTarget.startsWith("$rootfs/")) {
+                val guestProgram = hostTarget.removePrefix(rootfs)
+                val args = command.drop(4).toTypedArray()
+                val slaveFd = try {
+                    ManualLoader.openPath(slaveName, 2 /* O_RDWR */)
+                } catch (t: Throwable) {
+                    return -1
+                }
+                if (slaveFd < 0) return -1
+                try {
+                    val pid = ManualLoader.execMappedSession(
+                        rootfs, guestProgram, args, env, 0, 0,
+                        slaveFd, slaveFd, slaveFd, cwd, true,
+                    )
+                    return pid.toInt()
+                } catch (t: Throwable) {
+                    return -1
+                } finally {
+                    try {
+                        ManualLoader.closePath(slaveFd)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+        return NativePty.forkExecOnPty(
+            masterFd = masterFd,
+            slaveName = slaveName,
+            argv = command.toTypedArray(),
+            env = env,
+            cwd = cwd,
+        )
+    }
+
+    private fun guestLdRootfs(ldsoPath: String): String? {
+        for (suffix in listOf(
+            "/lib/ld-linux-aarch64.so.1",
+            "/usr/lib/ld-linux-aarch64.so.1",
+            "/lib64/ld-linux-aarch64.so.1",
+        )) {
+            if (ldsoPath.endsWith(suffix)) {
+                return ldsoPath.removeSuffix(suffix).ifEmpty { null }
+            }
+        }
+        return null
     }
 
     /** Writes [text] (UTF-8) to the guest exactly as given; no newline is added. */

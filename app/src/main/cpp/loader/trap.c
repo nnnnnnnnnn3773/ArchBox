@@ -1376,8 +1376,24 @@ static int pt_resolve_one(int dirfd, const char *guest, char *out,
 }
 
 /* (dirfd=a0, path=a1) syscalls: openat, openat2, newfstatat, statx,
- * faccessat(2), unlinkat, mkdirat, mknodat, readlinkat. */
-static long handle_path_single(unsigned long long a[6], ucontext_t *uc) {
+ * faccessat(2), unlinkat, mkdirat, mknodat, readlinkat.
+ * Executed in-handler via raw svc (NOT restart-replay): restart
+ * re-traps forever on syscalls the PLATFORM filter traps itself
+ * (439 faccessat2, 437 openat2, 332 statx) because platform TRAP
+ * beats our sentinel ALLOW. In-handler execution hits the same
+ * platform trap nested -> t_in_passthrough answers -ENOSYS ->
+ * glibc falls back (faccessat2->faccessat, statx->fstatat,
+ * openat2->openat). */
+static long handle_path_single(long nr, unsigned long long a[6],
+                               ucontext_t *uc) {
+    (void)uc;
+    /* Platform seccomp traps these (437 openat2, 439 faccessat2,
+     * 332 statx) even for our in-handler raw svc: SIGSYS is blocked
+     * inside the handler, so the nested trap kills the process
+     * (verified on device 2026-12-31: first 439 -> death 159).
+     * Answer -ENOSYS so glibc falls back to openat/faccessat/
+     * newfstatat, which we trap and translate below. */
+    if (nr == 437 || nr == 439 || nr == 332) return -ENOSYS;
     const char *path = (const char *)(uintptr_t)a[1];
     if (!path) return -EFAULT;
     int dirfd = (int)a[0];
@@ -1402,28 +1418,23 @@ static long handle_path_single(unsigned long long a[6], ucontext_t *uc) {
         buf_adds(b, &pos, sizeof(b), "\n");
         write_all((int)g_log_fd, b, pos);
     }
-    if (resolved) {
-        if (uc) {
-            uc->uc_mcontext.regs[1] =
-                (unsigned long long)(uintptr_t)g_pt_scratch;
-            if (relative) {
-                uc->uc_mcontext.regs[0] =
-                    (unsigned long long)(uintptr_t)(-100); /* AT_FDCWD */
-            }
-        }
-    } else {
+    if (!resolved) {
         pt_copy_to_scratch(g_pt_scratch, sizeof(g_pt_scratch), guest);
-        if (uc) {
-            uc->uc_mcontext.regs[1] =
-                (unsigned long long)(uintptr_t)g_pt_scratch;
-        }
     }
-    t_replay_restart = 1;
-    return 0;
+    long use_dirfd = (resolved && relative) ? -100L : (long)a[0];
+    t_in_passthrough = 1;
+    long raw = arch_raw_syscall6(nr, use_dirfd,
+                                 (long)(uintptr_t)g_pt_scratch, (long)a[2],
+                                 (long)a[3], (long)a[4], (long)a[5]);
+    t_in_passthrough = 0;
+    return raw;
 }
 
-/* Two-path syscalls: linkat (a0,a1,a2,a3), renameat2 (a0,a1,a2,a3). */
-static long handle_path_double(unsigned long long a[6], ucontext_t *uc) {
+/* Two-path syscalls: linkat (a0,a1,a2,a3), renameat2 (a0,a1,a2,a3).
+ * Executed in-handler like handle_path_single. */
+static long handle_path_double(long nr, unsigned long long a[6],
+                               ucontext_t *uc) {
+    (void)uc;
     const char *p1 = (const char *)(uintptr_t)a[1];
     const char *p2 = (const char *)(uintptr_t)a[3];
     if (!p1 || !p2) return -EFAULT;
@@ -1445,22 +1456,15 @@ static long handle_path_double(unsigned long long a[6], ucontext_t *uc) {
         pt_copy_to_scratch(g_pt_scratch, sizeof(g_pt_scratch), g1);
         pt_copy_to_scratch(g_pt_scratch2, sizeof(g_pt_scratch2), g2);
     }
-    if (uc) {
-        uc->uc_mcontext.regs[1] =
-            (unsigned long long)(uintptr_t)g_pt_scratch;
-        uc->uc_mcontext.regs[3] =
-            (unsigned long long)(uintptr_t)g_pt_scratch2;
-        if (ok1 && g1[0] != '/') {
-            uc->uc_mcontext.regs[0] =
-                (unsigned long long)(uintptr_t)(-100);
-        }
-        if (ok2 && g2[0] != '/') {
-            uc->uc_mcontext.regs[2] =
-                (unsigned long long)(uintptr_t)(-100);
-        }
-    }
-    t_replay_restart = 1;
-    return 0;
+    long use_dirfd1 = (ok1 && g1[0] != '/') ? -100L : (long)a[0];
+    long use_dirfd2 = (ok2 && g2[0] != '/') ? -100L : (long)a[2];
+    t_in_passthrough = 1;
+    long raw = arch_raw_syscall6(nr, use_dirfd1,
+                                 (long)(uintptr_t)g_pt_scratch, use_dirfd2,
+                                 (long)(uintptr_t)g_pt_scratch2, (long)a[4],
+                                 (long)a[5]);
+    t_in_passthrough = 0;
+    return raw;
 }
 
 /* symlinkat: target=a1 (stored verbatim by the kernel, untouched),
@@ -1468,25 +1472,29 @@ static long handle_path_double(unsigned long long a[6], ucontext_t *uc) {
 static long handle_symlinkat(unsigned long long a[6], ucontext_t *uc) {
     const char *path = (const char *)(uintptr_t)a[2];
     if (!path) return -EFAULT;
-    int dirfd = (int)a[0];
+    int dirfd = (int)a[1]; /* symlinkat(target=a0, newdirfd=a1, linkpath=a2) */
     char guest[2048];
     if (pt_copy_guest(guest, sizeof(guest), path) != 0) {
         return -ENAMETOOLONG;
     }
     int relative = guest[0] != '/';
-    if (!pt_resolve_one(dirfd, guest, g_pt_scratch, sizeof(g_pt_scratch))) {
+    int resolved =
+        pt_resolve_one(dirfd, guest, g_pt_scratch, sizeof(g_pt_scratch));
+    if (!resolved) {
         pt_copy_to_scratch(g_pt_scratch, sizeof(g_pt_scratch), guest);
     }
-    if (uc) {
-        uc->uc_mcontext.regs[2] =
-            (unsigned long long)(uintptr_t)g_pt_scratch;
-        if (relative) {
-            uc->uc_mcontext.regs[0] =
-                (unsigned long long)(uintptr_t)(-100);
-        }
-    }
-    t_replay_restart = 1;
-    return 0;
+    (void)uc;
+    long use_dirfd = (resolved && relative) ? -100L : (long)a[1];
+    t_in_passthrough = 1;
+#ifdef __NR_symlinkat
+    long raw = arch_raw_syscall6(__NR_symlinkat, (long)a[0], use_dirfd,
+                                 (long)(uintptr_t)g_pt_scratch, (long)a[3],
+                                 (long)a[4], (long)a[5]);
+#else
+    long raw = -ENOSYS;
+#endif
+    t_in_passthrough = 0;
+    return raw;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1674,51 +1682,51 @@ __attribute__((used)) static void arch_sigsys_handler_body(int sig,
 #endif
 #ifdef __NR_openat
     } else if (nr == __NR_openat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_openat2
     } else if (nr == __NR_openat2) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_newfstatat
     } else if (nr == __NR_newfstatat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_statx
     } else if (nr == __NR_statx) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_faccessat
     } else if (nr == __NR_faccessat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_faccessat2
     } else if (nr == __NR_faccessat2) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_unlinkat
     } else if (nr == __NR_unlinkat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_mkdirat
     } else if (nr == __NR_mkdirat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_mknodat
     } else if (nr == __NR_mknodat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_readlinkat
     } else if (nr == __NR_readlinkat) {
-        ret = handle_path_single(a, uc);
+        ret = handle_path_single(nr, a, uc);
 #endif
 #ifdef __NR_linkat
     } else if (nr == __NR_linkat) {
-        ret = handle_path_double(a, uc);
+        ret = handle_path_double(nr, a, uc);
 #endif
 #ifdef __NR_renameat2
     } else if (nr == __NR_renameat2) {
-        ret = handle_path_double(a, uc);
+        ret = handle_path_double(nr, a, uc);
 #endif
 #ifdef __NR_symlinkat
     } else if (nr == __NR_symlinkat) {

@@ -1,7 +1,7 @@
 package com.archbox.session.adapter
 
 import androidx.annotation.StringRes
-import com.archbox.NativeLoader
+import com.archbox.ManualLoader
 import com.archbox.session.GuestLauncher
 import java.io.File
 import java.io.IOException
@@ -178,11 +178,13 @@ class NativeGuestLauncher(
             val stdoutPipeCreated = createInputPipe().also { stdoutPipe = it }
             val stderrPipeCreated = createInputPipe().also { stderrPipe = it }
 
-            val pidLong = NativeLoader.execGuest(
+            val pidLong = ManualLoader.execMapped(
                 rootfsPath,
                 program,
                 args,
                 envPairs,
+                0,
+                0,
                 stdinPipeCreated.child.fd,
                 stdoutPipeCreated.child.fd,
                 stderrPipeCreated.child.fd,
@@ -269,7 +271,7 @@ class NativeGuestLauncher(
             return false
         }
         val rc = try {
-            NativeLoader.killGuest(pid.toLong(), signal)
+            ManualLoader.killGuest(pid.toLong(), signal)
         } catch (t: Throwable) {
             logger("NativeGuestLauncher.kill: killGuest(pid=$pid, sig=$signal) threw ${t.javaClass.simpleName}: ${t.message}")
             return false
@@ -308,7 +310,7 @@ class NativeGuestLauncher(
             return false // /proc mounted, no such pid: reaped or never existed.
         }
         val rc = try {
-            NativeLoader.killGuest(pid.toLong(), 0)
+            ManualLoader.killGuest(pid.toLong(), 0)
         } catch (t: Throwable) {
             logger("NativeGuestLauncher.isAlive: killGuest(pid=$pid, 0) threw ${t.javaClass.simpleName}: ${t.message}")
             return false
@@ -335,7 +337,7 @@ class NativeGuestLauncher(
     override fun waitFor(pid: Int): Int {
         require(pid > 0) { "pid must be > 0, was $pid" }
         val decoded = try {
-            NativeLoader.waitGuest(pid.toLong())
+            ManualLoader.waitGuest(pid.toLong())
         } catch (t: Throwable) {
             cleanupStreams(pid)
             throw IllegalStateException(
@@ -457,7 +459,7 @@ class NativeGuestLauncher(
      */
     private fun reapStartedGuest(pid: Int, cause: Throwable) {
         try {
-            NativeLoader.killGuest(pid.toLong(), SIGKILL)
+            ManualLoader.killGuest(pid.toLong(), SIGKILL)
             val deadlineNanos = System.nanoTime() + ORPHAN_REAP_GRACE_MS * 1_000_000L
             while (isAlive(pid) && System.nanoTime() < deadlineNanos) {
                 try {
@@ -468,7 +470,7 @@ class NativeGuestLauncher(
                 }
             }
             if (!isAlive(pid)) {
-                NativeLoader.waitGuest(pid.toLong())
+                ManualLoader.waitGuest(pid.toLong())
             } else {
                 logger(
                     "NativeGuestLauncher: guest pid=$pid survived SIGKILL during cleanup after " +
@@ -498,7 +500,7 @@ class NativeGuestLauncher(
     }
 
     private fun lastErrorQuietly(): Int = try {
-        NativeLoader.lastError()
+        ManualLoader.lastError()
     } catch (_: Throwable) {
         -1
     }

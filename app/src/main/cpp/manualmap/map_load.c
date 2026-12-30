@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -1223,14 +1224,17 @@ static int mm_build_env(mm_strvec_t *out, const char *root_norm,
 }
 
 static int mm_parse_trap_log_fd(const mm_strvec_t *env) {
+    /* Default DISABLED (-1): trap logging must never default to the
+     * guest's stderr (PTY terminal would be flooded). The debug probe
+     * opts in explicitly via ARCHBOX_TRAP_LOG_FD=2. */
     const char *v = mm_env_value(env, "ARCHBOX_TRAP_LOG_FD");
     if (!v || !*v) {
-        return STDERR_FILENO;
+        return -1;
     }
     char *end = NULL;
     long n = strtol(v, &end, 10);
     if (end == v || *end != '\0' || n < 0 || n > INT_MAX) {
-        return STDERR_FILENO;
+        return -1;
     }
     return (int)n;
 }
@@ -1895,6 +1899,21 @@ pid_t arch_manual_exec_mapped(const ArchManualParams *p) {
          * plus the trap log fd and the error pipe, closed below). */
         child_close_inherited(errpipe[1], trap_log_fd);
 
+        /* Session setup (PTY terminal): cwd + new session/controlling
+         * tty on fd 0, mirroring pty_guest.c's child. Failures are
+         * reported synchronously through the error pipe. */
+        if (p->cwd_path && *p->cwd_path) {
+            if (chdir(p->cwd_path) < 0) {
+                child_report_and_exit(errpipe[1], errno);
+            }
+        }
+        if (p->new_session) {
+            if (setsid() < 0) {
+                child_report_and_exit(errpipe[1], errno);
+            }
+            (void)ioctl(STDIN_FILENO, TIOCSCTTY, 0);
+        }
+
         /* Fake identity for the trap handler, whose install re-reads
          * ARCHBOX_IDS from the environment. Prebuilt in the parent;
          * setenv() may malloc -- same accepted risk as trap.c's own
@@ -1920,9 +1939,9 @@ pid_t arch_manual_exec_mapped(const ArchManualParams *p) {
          * parent's read means "about to run guest code". */
         close(errpipe[1]);
 
-        /* DEBUG (2026-12-30): pre-jump marker to guest stderr — separates
-         * child-setup crashes from in-guest ld.so crashes on device. */
-        {
+        /* DEBUG (2026-12-30): pre-jump marker — only when trap logging
+         * is enabled (probe); never pollute a real PTY terminal. */
+        if (trap_log_fd >= 0) {
             char dbg[320];
             size_t n = 0;
             uintptr_t tpidr = 0;
@@ -1939,7 +1958,7 @@ pid_t arch_manual_exec_mapped(const ArchManualParams *p) {
             n += mm_puts_raw(dbg + n, " tpidr=");
             n += mm_hex16_raw(dbg + n, tpidr);
             n += mm_puts_raw(dbg + n, "\n");
-            (void)mm_raw_syscall3(64 /* __NR_write */, 2,
+            (void)mm_raw_syscall3(64 /* __NR_write */, (long)trap_log_fd,
                                   (long)(uintptr_t)dbg, (long)n);
         }
 
@@ -2100,7 +2119,8 @@ static jlong mm_exec_mapped_impl(JNIEnv *env, jstring rootfs_path,
                                  jstring guest_program, jobjectArray args,
                                  jobjectArray env_pairs, jint fake_uid,
                                  jint fake_gid, jint stdin_fd,
-                                 jint stdout_fd, jint stderr_fd) {
+                                 jint stdout_fd, jint stderr_fd,
+                                 const char *cwd_path, int new_session) {
     char *root = mm_jstring_dup(env, rootfs_path);
     char *prog = mm_jstring_dup(env, guest_program);
     size_t nargs = 0, nenv = 0;
@@ -2125,6 +2145,8 @@ static jlong mm_exec_mapped_impl(JNIEnv *env, jstring rootfs_path,
         p.fake_gid = (int32_t)fake_gid;
         p.fake_egid = -1;
         p.trap_log_fd = -1;
+        p.cwd_path = cwd_path;
+        p.new_session = new_session;
         pid = arch_manual_exec_mapped(&p);
     } else if (!(*env)->ExceptionCheck(env)) {
         record_errno(ENOMEM);
@@ -2148,7 +2170,8 @@ Java_com_archbox_ManualLoader_execMapped(JNIEnv *env, jclass clazz,
                                          jint fake_uid, jint fake_gid) {
     (void)clazz;
     return mm_exec_mapped_impl(env, rootfs_path, guest_program, args,
-                               env_pairs, fake_uid, fake_gid, -1, -1, -1);
+                               env_pairs, fake_uid, fake_gid, -1, -1, -1,
+                               NULL, 0);
 }
 
 /* Extended fd variant (overload): same name, fds appended. Reached via
@@ -2164,7 +2187,27 @@ static jlong JNICALL mm_exec_mapped_fds(JNIEnv *env, jclass clazz,
     (void)clazz;
     return mm_exec_mapped_impl(env, rootfs_path, guest_program, args,
                                env_pairs, fake_uid, fake_gid, stdin_fd,
-                               stdout_fd, stderr_fd);
+                               stdout_fd, stderr_fd, NULL, 0);
+}
+
+/* Session variant: fd overload + cwd + setsid/ctty (PTY terminal). */
+static jlong JNICALL mm_exec_mapped_session(JNIEnv *env, jclass clazz,
+                                            jstring rootfs_path,
+                                            jstring guest_program,
+                                            jobjectArray args,
+                                            jobjectArray env_pairs,
+                                            jint fake_uid, jint fake_gid,
+                                            jint stdin_fd, jint stdout_fd,
+                                            jint stderr_fd, jstring cwd,
+                                            jboolean new_session) {
+    (void)clazz;
+    char *cwd_dup = cwd ? mm_jstring_dup(env, cwd) : NULL;
+    jlong r = mm_exec_mapped_impl(env, rootfs_path, guest_program, args,
+                                  env_pairs, fake_uid, fake_gid, stdin_fd,
+                                  stdout_fd, stderr_fd, cwd_dup,
+                                  new_session ? 1 : 0);
+    free(cwd_dup);
+    return r;
 }
 
 /* kill/wait/lastError ARE registered here (ManualLoader contract used by
@@ -2196,6 +2239,28 @@ static jint JNICALL mm_last_error(JNIEnv *env, jclass clazz) {
     return (jint)arch_manual_last_error();
 }
 
+/* Plain open/close helpers (parent context): Kotlin needs a raw slave
+ * fd for execMappedSession; Os.open returns a FileDescriptor whose
+ * int fd is not accessible. Flags are passed through (O_RDWR=2). */
+static jint JNICALL mm_open_path(JNIEnv *env, jclass clazz, jstring path,
+                                 jint flags) {
+    (void)clazz;
+    char *p = mm_jstring_dup(env, path);
+    if (!p) return -1;
+    int fd = openat(AT_FDCWD, p, (int)flags, 0666);
+    int e = errno;
+    free(p);
+    if (fd < 0) record_errno(e);
+    return (jint)fd;
+}
+
+static jint JNICALL mm_close_path(JNIEnv *env, jclass clazz, jint fd) {
+    (void)env; (void)clazz;
+    int rc = close((int)fd);
+    if (rc != 0) record_errno(errno);
+    return (jint)rc;
+}
+
 static const JNINativeMethod kManualMethods[] = {
     /* Only the fd overload is registered: RegisterNatives fails the whole
      * registration if any listed signature has no matching Kotlin method
@@ -2206,6 +2271,12 @@ static const JNINativeMethod kManualMethods[] = {
      "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;"
      "[Ljava/lang/String;IIIII)J",
      (void *)mm_exec_mapped_fds},
+    {"execMappedSession",
+     "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;"
+     "[Ljava/lang/String;IIIIILjava/lang/String;Z)J",
+     (void *)mm_exec_mapped_session},
+    {"openPath", "(Ljava/lang/String;I)I", (void *)mm_open_path},
+    {"closePath", "(I)I", (void *)mm_close_path},
     {"waitGuest", "(J)I", (void *)mm_wait_guest},
     {"killGuest", "(JI)I", (void *)mm_kill_guest},
     {"lastError", "()I", (void *)mm_last_error},

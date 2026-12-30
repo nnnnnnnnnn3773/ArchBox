@@ -16,7 +16,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.archbox.NativeLoader
+import com.archbox.ManualLoader
 import com.archbox.desktop.DesktopHost
 import com.archbox.desktop.DesktopKeyForwardingHandle
 import com.archbox.desktop.GuestDesktopStarter
@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val rc = try {
-            NativeLoader.killGuest(pid.toLong(), SIGTERM)
+            ManualLoader.killGuest(pid.toLong(), SIGTERM)
         } catch (t: Throwable) {
             Log.e(TAG, "killGuest(pid=$pid, SIGTERM) threw ${t.javaClass.simpleName}: ${t.message}", t)
             return
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
             desktopPid.set(NO_PID)
             Log.i(TAG, "sent SIGTERM to guest desktop pid=$pid")
         } else {
-            Log.e(TAG, "killGuest(pid=$pid) failed rc=$rc errno=${runCatching { NativeLoader.lastError() }.getOrDefault(-1)}")
+            Log.e(TAG, "killGuest(pid=$pid) failed rc=$rc errno=${runCatching { ManualLoader.lastError() }.getOrDefault(-1)}")
         }
     }
 

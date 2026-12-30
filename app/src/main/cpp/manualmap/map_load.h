@@ -185,6 +185,10 @@ typedef struct arch_manual_params {
     uintptr_t main_base_hint;         /* ET_DYN only: preferred reservation
                                        * address, 0 = kernel-chosen (normal).
                                        * A busy hint falls back to auto. */
+    const char *cwd_path;             /* host cwd for the child before the
+                                       * jump; NULL/empty = inherit. */
+    int new_session;                  /* 1: setsid() + TIOCSCTTY on fd 0
+                                       * in the child (PTY terminal). */
 } ArchManualParams;
 
 /*

@@ -70,6 +70,35 @@ object ManualLoader {
         stderrFd: Int,
     ): Long
 
+    /**
+     * [execMapped] plus session setup in the child: `chdir([cwd])`
+     * (empty = inherit) and, when [newSession], `setsid()` +
+     * `TIOCSCTTY` on stdin. Used by the PTY terminal (TermSession) so
+     * the guest shell gets a controlling terminal with job control.
+     */
+    @JvmStatic
+    external fun execMappedSession(
+        rootfsPath: String,
+        programAbsPathInGuest: String,
+        args: Array<String>,
+        envPairs: Array<String>,
+        fakeUid: Int,
+        fakeGid: Int,
+        stdinFd: Int,
+        stdoutFd: Int,
+        stderrFd: Int,
+        cwd: String,
+        newSession: Boolean,
+    ): Long
+
+    /** open(2) passthrough returning a raw fd (for PTY slave fds). */
+    @JvmStatic
+    external fun openPath(path: String, flags: Int): Int
+
+    /** close(2) passthrough for raw fds from [openPath]. */
+    @JvmStatic
+    external fun closePath(fd: Int): Int
+
     /** kill(pid, sig). Returns 0 on success, -1 on error (see [lastError]). */
     @JvmStatic
     external fun killGuest(pid: Long, sig: Int): Int
