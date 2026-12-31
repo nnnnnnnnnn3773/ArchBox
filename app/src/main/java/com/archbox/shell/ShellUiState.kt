@@ -39,6 +39,8 @@ data class StartUiState(
     val rootfsInstalled: Boolean = false,
     val rootfsSizeBytes: Long? = null,
     val rootfsVersion: String? = null,
+    /** True when the installed generation's meta SHA-256 differs from the pinned asset. */
+    val rootfsUpdateAvailable: Boolean = false,
     val deviceModel: String = Build.MODEL ?: "Unknown device",
     val androidVersion: String = Build.VERSION.RELEASE ?: "Unknown",
     val androidSdk: Int = Build.VERSION.SDK_INT,

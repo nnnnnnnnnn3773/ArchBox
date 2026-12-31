@@ -219,6 +219,7 @@ fun GlassToolbarButton(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = tint,
+            maxLines = 2,
         )
     }
 }

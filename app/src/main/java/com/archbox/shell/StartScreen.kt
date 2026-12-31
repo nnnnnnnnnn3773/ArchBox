@@ -42,6 +42,7 @@ fun StartScreen(
     onInstallOrOpenClick: () -> Unit,
     modifier: Modifier = Modifier,
     state: StartUiState = StartUiState(),
+    onUpdateSystemClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -86,6 +87,20 @@ fun StartScreen(
             modifier = Modifier.fillMaxWidth(),
             icon = if (state.rootfsInstalled) Icons.Filled.Terminal else Icons.Filled.Download,
         )
+
+        if (state.rootfsInstalled && state.rootfsUpdateAvailable && onUpdateSystemClick != null) {
+            GlassButton(
+                text = stringResource(R.string.shell_start_update_button),
+                onClick = onUpdateSystemClick,
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.Download,
+            )
+            Text(
+                text = stringResource(R.string.shell_start_update_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Text(
             text = if (state.rootfsInstalled) {

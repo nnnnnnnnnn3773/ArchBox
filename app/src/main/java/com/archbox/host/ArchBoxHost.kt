@@ -6,6 +6,7 @@ import com.archbox.app.R
 import com.archbox.installer.InstallerException
 import com.archbox.installer.MessageKey
 import com.archbox.installer.InstallerState as EngineInstallerState
+import com.archbox.installer.PINNED_ROOTFS_SHA256_HEX
 import com.archbox.installer.RootfsInstaller
 import com.archbox.installer.SimpleCancellationToken
 import com.archbox.shell.Edition
@@ -206,6 +207,10 @@ data class RootfsDetection(
     val generation: Int? = null,
     val sizeBytes: Long? = null,
     val version: String? = null,
+    /** `sha256=` from `gen-<n>.meta` (installer layout), null for legacy layouts. */
+    val installedSha256: String? = null,
+    /** `url=` from `gen-<n>.meta` (installer layout), null for legacy layouts. */
+    val installedSourceUrl: String? = null,
 )
 
 /**
@@ -265,12 +270,15 @@ object RootfsDetector {
         if (candidate == null) return RootfsDetection(installed = false)
         val resolved = resolveRootfsDir(candidate) ?: return RootfsDetection(installed = false)
         val (rootfsDir, generation) = resolved
+        val meta = readGenerationMeta(candidate, generation)
         return RootfsDetection(
             installed = true,
             rootfsDir = rootfsDir,
             generation = generation,
             sizeBytes = if (includeSize) walkSizeLimited(rootfsDir, maxWalkEntries) else null,
             version = readVersion(rootfsDir, generation),
+            installedSha256 = meta.first,
+            installedSourceUrl = meta.second,
         )
     }
 
@@ -370,6 +378,35 @@ object RootfsDetector {
             }
         }
         return generation?.let { "gen-$it" }
+    }
+
+    /**
+     * Parses `gen-<n>.meta` (installer layout: `sha256=` / `url=` lines
+     * written by RootfsInstaller next to the generation directory).
+     * Returns nulls for the legacy direct layout or an unreadable meta;
+     * [candidate] is the archroot in the marker layout, the generation
+     * directory itself in the legacy layout (where the meta file does
+     * not exist and nulls come back).
+     */
+    private fun readGenerationMeta(candidate: File, generation: Int?): Pair<String?, String?> {
+        if (generation == null) return null to null
+        val metaFile = File(candidate, "gen-$generation.meta")
+        if (!Files.isRegularFile(metaFile.toPath(), LinkOption.NOFOLLOW_LINKS)) return null to null
+        var sha256: String? = null
+        var url: String? = null
+        try {
+            for (line in metaFile.readLines()) {
+                when {
+                    line.startsWith("sha256=") -> sha256 = line.removePrefix("sha256=").trim()
+                    line.startsWith("url=") -> url = line.removePrefix("url=").trim()
+                }
+            }
+        } catch (e: IOException) {
+            return null to null
+        } catch (e: SecurityException) {
+            return null to null
+        }
+        return sha256?.takeIf { it.isNotBlank() } to url?.takeIf { it.isNotBlank() }
     }
 }
 
@@ -708,6 +745,9 @@ class ArchBoxHost(
                 rootfsInstalled = detection.installed,
                 rootfsSizeBytes = if (detection.installed) detection.sizeBytes else null,
                 rootfsVersion = if (detection.installed) detection.version else null,
+                rootfsUpdateAvailable = detection.installed &&
+                    detection.installedSha256 != null &&
+                    !detection.installedSha256.equals(PINNED_ROOTFS_SHA256_HEX, ignoreCase = true),
             )
         }
         maybeEmitAutoStartRequested(detection) // M2-AUTOSTART
@@ -757,7 +797,12 @@ class ArchBoxHost(
         _installerState.value = uiState
         if (engine is EngineInstallerState.Ready) {
             _startState.update { previous ->
-                previous.copy(rootfsInstalled = true, rootfsSizeBytes = null, rootfsVersion = null)
+                previous.copy(
+                    rootfsInstalled = true,
+                    rootfsSizeBytes = null,
+                    rootfsVersion = null,
+                    rootfsUpdateAvailable = false,
+                )
             }
             refreshRootfsAsync()
         }

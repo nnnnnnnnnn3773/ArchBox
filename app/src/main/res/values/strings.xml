@@ -12,6 +12,8 @@
     <string name="shell_start_primary_open">Open Linux</string>
     <string name="shell_start_note_not_installed">Downloads an Arch Linux rootfs once, then it runs entirely on this device.</string>
     <string name="shell_start_note_installed">Your Linux system is ready. Open it from the Linux tab any time.</string>
+    <string name="shell_start_update_button">Download new system</string>
+    <string name="shell_start_update_hint">A newer system image (KDE Plasma desktop) is available to download.</string>
     <string name="shell_start_device_title">This device</string>
     <string name="shell_start_device_model">Model</string>
     <string name="shell_start_device_android">Android</string>

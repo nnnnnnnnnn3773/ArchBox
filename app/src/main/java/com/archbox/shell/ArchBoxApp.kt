@@ -82,6 +82,7 @@ fun ArchBoxApp(
     onInstallOrOpenClick: () -> Unit = {},
     onCancelInstall: () -> Unit = {},
     onRetryInstall: () -> Unit = {},
+    onUpdateSystemClick: (() -> Unit)? = null,
     onClearTerminal: () -> Unit = {},
     showTerminalClearButton: Boolean = true,
     onDesktopKeyboardClick: () -> Unit = {},
@@ -159,6 +160,9 @@ fun ArchBoxApp(
                         onInstallOrOpenClick = {
                             selectTab(ShellTab.Linux)
                             onInstallOrOpenClick()
+                        },
+                        onUpdateSystemClick = onUpdateSystemClick?.let { cb ->
+                            { selectTab(ShellTab.Linux); cb() }
                         },
                     )
                     ShellTab.Linux -> {

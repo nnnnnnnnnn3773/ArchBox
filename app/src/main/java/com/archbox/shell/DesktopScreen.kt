@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import com.archbox.app.R
 import com.archbox.shell.theme.ArchBoxTheme
 import com.archbox.shell.theme.GlassButton
-import com.archbox.shell.theme.GlassCard
 import com.archbox.shell.theme.GlassToolbarButton
 import com.archbox.shell.theme.LocalGlassPalette
 import com.archbox.shell.theme.liquidGlass
@@ -76,42 +75,12 @@ fun DesktopScreen(
     onDesktopLaunchClick: () -> Unit = {},
     surfaceContent: @Composable () -> Unit = { DesktopPlaceholderContent() },
 ) {
-    // Keep the String defaults for API compatibility; localize the known
-    // EN defaults at display time (custom titles pass through unchanged).
-    val resolvedTitle =
-        if (title == "Desktop") stringResource(R.string.shell_desktop_title) else title
-    val resolvedSubtitle =
-        if (subtitle == "Graphical Linux session") {
-            stringResource(R.string.shell_desktop_subtitle)
-        } else {
-            subtitle
-        }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column {
-            Text(
-                text = resolvedTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = resolvedSubtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        GlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = 0.dp,
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+    // Full-bleed desktop: no title block, no card window — the guest
+    // surface fills the whole destination (toolbar and overlays float
+    // over it). `title`/`subtitle` params are kept for source
+    // compatibility with existing call sites and previews, but are not
+    // rendered anymore.
+    Box(modifier = modifier.fillMaxSize()) {
                 surfaceContent()
 
                 when {
@@ -135,8 +104,6 @@ fun DesktopScreen(
                         .padding(16.dp),
                     enabled = surfaceReady && desktopErrorMessage == null && !desktopLaunchVisible,
                 )
-            }
-        }
     }
 }
 
@@ -171,24 +138,28 @@ fun DesktopGlassToolbar(
             icon = Icons.Filled.Keyboard,
             label = stringResource(R.string.shell_desktop_toolbar_keys),
             onClick = if (enabled) onKeyboardClick else disabledClick,
+            modifier = Modifier.weight(1f),
         )
         ToolbarDivider()
         GlassToolbarButton(
             icon = Icons.Filled.ContentPaste,
             label = stringResource(R.string.shell_desktop_toolbar_paste),
             onClick = if (enabled) onClipboardClick else disabledClick,
+            modifier = Modifier.weight(1f),
         )
         ToolbarDivider()
         GlassToolbarButton(
             icon = Icons.Filled.Fullscreen,
             label = stringResource(R.string.shell_desktop_toolbar_fullscreen),
             onClick = if (enabled) onFullscreenClick else disabledClick,
+            modifier = Modifier.weight(1f),
         )
         ToolbarDivider()
         GlassToolbarButton(
             icon = Icons.Filled.PowerSettingsNew,
             label = stringResource(R.string.shell_desktop_toolbar_kill),
             onClick = if (enabled) onKillClick else disabledClick,
+            modifier = Modifier.weight(1f),
             tint = MaterialTheme.colorScheme.error,
         )
     }

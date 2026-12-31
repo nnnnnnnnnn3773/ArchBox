@@ -11,6 +11,8 @@
     <string name="shell_start_primary_open">Открыть Linux</string>
     <string name="shell_start_note_not_installed">Один раз скачивает rootfs Arch Linux, после чего она полностью работает на этом устройстве.</string>
     <string name="shell_start_note_installed">Ваша Linux-система готова. В любое время открывайте её на вкладке «Linux».</string>
+    <string name="shell_start_update_button">Скачать новую систему</string>
+    <string name="shell_start_update_hint">Доступна новая версия системы с рабочим столом KDE Plasma.</string>
     <string name="shell_start_device_title">Это устройство</string>
     <string name="shell_start_device_model">Модель</string>
     <string name="shell_start_device_android">Android</string>
