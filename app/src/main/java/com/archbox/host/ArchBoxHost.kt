@@ -17,6 +17,7 @@ import com.archbox.shell.InstallerStepState
 import com.archbox.shell.InstallerUiState
 import com.archbox.shell.SCREEN_SCALE_RANGE
 import com.archbox.shell.SettingsUiState
+import com.archbox.shell.ComponentStatus
 import com.archbox.shell.StartUiState
 import com.archbox.shell.defaultInstallerStepsFor
 import java.io.File
@@ -211,6 +212,10 @@ data class RootfsDetection(
     val installedSha256: String? = null,
     /** `url=` from `gen-<n>.meta` (installer layout), null for legacy layouts. */
     val installedSourceUrl: String? = null,
+    /** Key guest binaries present in the rootfs (empty when not installed). */
+    val components: List<ComponentStatus> = emptyList(),
+    /** Package count from `var/lib/pacman/local`, null when unknown. */
+    val packageCount: Int? = null,
 )
 
 /**
@@ -279,6 +284,8 @@ object RootfsDetector {
             version = readVersion(rootfsDir, generation),
             installedSha256 = meta.first,
             installedSourceUrl = meta.second,
+            components = detectComponents(rootfsDir),
+            packageCount = countPacmanPackages(rootfsDir),
         )
     }
 
@@ -408,6 +415,40 @@ object RootfsDetector {
         }
         return sha256?.takeIf { it.isNotBlank() } to url?.takeIf { it.isNotBlank() }
     }
+
+    /** Key binaries the terminal/desktop flows need, with display names. */
+    private val COMPONENT_BINARIES: List<Pair<String, String>> = listOf(
+        "bash" to "Bash",
+        "pacman" to "pacman",
+        "dbus-launch" to "D-Bus",
+        "labwc" to "labwc",
+        "weston" to "Weston",
+        "foot" to "foot",
+        "kwin_wayland" to "KWin (Plasma)",
+        "konsole" to "Konsole",
+        "dolphin" to "Dolphin",
+    )
+
+    private fun detectComponents(rootfsDir: File): List<ComponentStatus> =
+        COMPONENT_BINARIES.map { (binary, displayName) ->
+            ComponentStatus(
+                name = displayName,
+                present = Files.exists(
+                    File(rootfsDir, "usr/bin/$binary").toPath(),
+                    LinkOption.NOFOLLOW_LINKS,
+                ),
+            )
+        }
+
+    private fun countPacmanPackages(rootfsDir: File): Int? {
+        val localDb = File(rootfsDir, "var/lib/pacman/local")
+        val entries = try {
+            localDb.listFiles()
+        } catch (e: SecurityException) {
+            null
+        } ?: return null
+        return entries.count { it.isDirectory }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -467,12 +508,14 @@ object InstallerUiStateMapper {
 
         is EngineInstallerState.Extracting -> InstallerUiState(
             phase = InstallerPhase.Extracting,
-            // The engine reports entries, not a total, so no honest fraction
-            // exists; the shell renders this phase determinate at 0% with the
-            // step spinner carrying the "in progress" signal (see README).
+            // The engine reports entries/bytes, not a total, so no honest
+            // fraction exists; the shell shows entries+MB with an
+            // indeterminate bar instead of a fake 0%.
             progress = 0f,
             downloadedBytes = previous?.downloadedBytes ?: 0L,
             totalBytes = previous?.totalBytes,
+            extractedEntries = engine.entriesExtracted,
+            extractedBytes = engine.bytesWritten,
             steps = buildSteps(
                 phase = InstallerPhase.Extracting,
                 provisioning = provisioningSeen,
@@ -486,6 +529,8 @@ object InstallerUiStateMapper {
             phase = InstallerPhase.Extracting,
             progress = 0f,
             downloadedBytes = previous?.downloadedBytes ?: 0L,
+            extractedEntries = previous?.extractedEntries ?: 0L,
+            extractedBytes = previous?.extractedBytes ?: 0L,
             totalBytes = previous?.totalBytes,
             steps = buildSteps(
                 phase = InstallerPhase.Extracting,
@@ -748,6 +793,8 @@ class ArchBoxHost(
                 rootfsUpdateAvailable = detection.installed &&
                     detection.installedSha256 != null &&
                     !detection.installedSha256.equals(PINNED_ROOTFS_SHA256_HEX, ignoreCase = true),
+                installedComponents = if (detection.installed) detection.components else emptyList(),
+                installedPackageCount = if (detection.installed) detection.packageCount else null,
             )
         }
         maybeEmitAutoStartRequested(detection) // M2-AUTOSTART
@@ -802,6 +849,8 @@ class ArchBoxHost(
                     rootfsSizeBytes = null,
                     rootfsVersion = null,
                     rootfsUpdateAvailable = false,
+                    installedComponents = emptyList(),
+                    installedPackageCount = null,
                 )
             }
             refreshRootfsAsync()

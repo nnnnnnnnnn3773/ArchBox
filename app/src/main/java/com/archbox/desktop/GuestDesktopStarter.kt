@@ -81,6 +81,12 @@ object GuestDesktopStarter {
     fun env(filesDir: File, extra: Map<String, String> = emptyMap()): Map<String, String> {
         val env = linkedMapOf<String, String>()
         env["WAYLAND_DISPLAY"] = WAYLAND_DISPLAY_NAME
+        // Nested wlroots must use the Wayland backend with the pixman
+        // (CPU) renderer: no DRM/seat in the guest, and EGL/dmabuf does
+        // not present through the host compositor (black surface).
+        env["WLR_BACKENDS"] = "wayland"
+        env["WLR_RENDERER"] = "pixman"
+        env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         // EXEMPTION: absolute Android path, verbatim. See KDoc above.
         env["XDG_RUNTIME_DIR"] = runtimeDir(filesDir).absolutePath
         env.putAll(extra)
@@ -96,11 +102,13 @@ object GuestDesktopStarter {
      * resolved through the guest `PATH` from the base env.
      *
      * A wlroots-based compositor selects its backend at startup; in the
-     * guest there is no DRM/seat to fall back to, so if labwc ever probes
-     * the wrong backend, the host can force the nested one by adding
-     * `WLR_BACKENDS=wayland` via [env]'s `extra` parameter. That is left
-     * opt-in here because the descriptor contract is exactly the two
-     * env keys above.
+     * guest there is no DRM/seat, so [env] forces the nested Wayland
+     * backend with the pixman (CPU) renderer (`WLR_BACKENDS=wayland`,
+     * `WLR_RENDERER=pixman`, `LIBGL_ALWAYS_SOFTWARE=1`). Without this
+     * labwc probes DRM, exits immediately, and the host surface stays
+     * black (verified on device 2026-12-31). Pixman also avoids EGL/
+     * dmabuf presentation, which does not show through the host
+     * compositor with the system Vulkan driver.
      */
     fun primaryCommand(): Command = Command(
         name = "labwc",

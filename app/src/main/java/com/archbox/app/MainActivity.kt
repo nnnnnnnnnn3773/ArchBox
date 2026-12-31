@@ -43,6 +43,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,6 +119,23 @@ class MainActivity : ComponentActivity() {
                     } catch (t: Throwable) {
                         Log.e(TAG, "failed to start guest shell; keeping placeholder", t)
                         terminalSession = null
+                    }
+                }
+
+                // Death watcher: if the guest desktop process exits on its
+                // own (crash, backend failure), surface the error instead of
+                // an eternal black "running" surface. Kill clears pid +
+                // running first, so user kills don't trip this.
+                LaunchedEffect(activity.desktopRunningState.value) {
+                    while (activity.desktopRunningState.value) {
+                        delay(3000)
+                        if (!activity.desktopRunningState.value) break
+                        if (!activity.isGuestDesktopAlive()) {
+                            activity.desktopRunningState.value = false
+                            activity.desktopErrorState.value =
+                                activity.getString(R.string.shell_state_desktop_exited)
+                            break
+                        }
                     }
                 }
 
@@ -246,6 +264,17 @@ class MainActivity : ComponentActivity() {
                 desktopStartingState.value = false
                 desktopStartInFlight.set(false)
             }
+        }
+    }
+
+    private fun isGuestDesktopAlive(): Boolean {
+        val pid = desktopPid.get()
+        if (pid <= 0) return false
+        val launcher = desktopLauncher ?: return false
+        return try {
+            launcher.isAlive(pid)
+        } catch (t: Throwable) {
+            false
         }
     }
 

@@ -242,6 +242,14 @@
     <string name="shell_state_desktop_starting">Starting desktop…</string>
     <string name="shell_state_desktop_failed_title">Desktop failed to start</string>
     <string name="shell_state_desktop_retry_button">Retry</string>
+    <string name="shell_state_desktop_exited">Guest desktop exited unexpectedly. Check logcat for details.</string>
+    <string name="shell_start_components_title">Installed components</string>
+    <string name="shell_start_package_count_format">Installed packages: %1$d</string>
+    <string name="shell_installer_extract_stats_format">%1$d files • %2$s</string>
+    <string name="shell_installer_eta_label">Time left</string>
+    <string name="shell_installer_eta_value_format">≈ %1$d sec</string>
+    <string name="shell_installer_extracted_label">Extracted</string>
+    <string name="shell_installer_files_label">Files extracted</string>
     <string name="shell_state_desktop_no_rootfs">No installed system yet — install it on the Start tab first.</string>
     <string name="shell_state_desktop_exec_failed">Guest desktop failed to start. Check logcat for details.</string>
     <string name="shell_state_terminal_exited">Session ended (code %1$d)</string>

@@ -117,10 +117,18 @@ fun InstallerScreen(
 
         if (effectiveState.isActive || effectiveState.isDone) {
             Text(
-                text = stringResource(
-                    R.string.shell_installer_percent_format,
-                    (effectiveProgress * 100).toInt(),
-                ),
+                text = if (effectiveState.phase == InstallerPhase.Extracting) {
+                    stringResource(
+                        R.string.shell_installer_extract_stats_format,
+                        effectiveState.extractedEntries,
+                        formatBytes(effectiveState.extractedBytes),
+                    )
+                } else {
+                    stringResource(
+                        R.string.shell_installer_percent_format,
+                        (effectiveProgress * 100).toInt(),
+                    )
+                },
                 style = MaterialTheme.typography.displayLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -150,7 +158,6 @@ fun InstallerScreen(
 @Composable
 private fun ProgressBar(state: InstallerUiState, progress: Float) {
     val showDeterminate = state.phase == InstallerPhase.Downloading ||
-        state.phase == InstallerPhase.Extracting ||
         state.isDone
     if (showDeterminate) {
         LinearProgressIndicator(
@@ -184,7 +191,16 @@ private fun StatsCard(state: InstallerUiState) {
                 label = stringResource(R.string.shell_installer_phase_label),
                 value = phaseLabel(state.phase),
             )
-            if (state.phase == InstallerPhase.Downloading ||
+            if (state.phase == InstallerPhase.Extracting) {
+                StatRow(
+                    label = stringResource(R.string.shell_installer_extracted_label),
+                    value = formatBytes(state.extractedBytes),
+                )
+                StatRow(
+                    label = stringResource(R.string.shell_installer_files_label),
+                    value = state.extractedEntries.toString(),
+                )
+            } else if (state.phase == InstallerPhase.Downloading ||
                 state.downloadedBytes > 0L ||
                 state.totalBytes != null
             ) {
@@ -205,6 +221,14 @@ private fun StatsCard(state: InstallerUiState) {
                     label = stringResource(R.string.shell_installer_speed_label),
                     value = formatBytesPerSecond(state.downloadSpeedBytesPerSecond),
                 )
+                val speed = state.downloadSpeedBytesPerSecond
+                if (total != null && speed != null && speed > 0L && total > state.downloadedBytes) {
+                    val etaSeconds = (total - state.downloadedBytes) / speed
+                    StatRow(
+                        label = stringResource(R.string.shell_installer_eta_label),
+                        value = stringResource(R.string.shell_installer_eta_value_format, etaSeconds),
+                    )
+                }
             }
         }
     }

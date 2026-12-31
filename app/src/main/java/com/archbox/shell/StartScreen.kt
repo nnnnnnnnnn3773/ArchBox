@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Terminal
@@ -75,30 +76,41 @@ fun StartScreen(
 
         RootfsStatusCard(state = state)
 
+        if (state.rootfsInstalled && state.installedComponents.isNotEmpty()) {
+            ComponentsCard(state = state)
+        }
+
+        val showUpdateAsPrimary = state.rootfsInstalled &&
+            state.rootfsUpdateAvailable &&
+            onUpdateSystemClick != null
         GlassButton(
             text = stringResource(
-                if (state.rootfsInstalled) {
-                    R.string.shell_start_primary_open
-                } else {
-                    R.string.shell_start_primary_install
+                when {
+                    showUpdateAsPrimary -> R.string.shell_start_update_button
+                    state.rootfsInstalled -> R.string.shell_start_primary_open
+                    else -> R.string.shell_start_primary_install
                 },
             ),
-            onClick = onInstallOrOpenClick,
+            onClick = if (showUpdateAsPrimary) onUpdateSystemClick!! else onInstallOrOpenClick,
             modifier = Modifier.fillMaxWidth(),
-            icon = if (state.rootfsInstalled) Icons.Filled.Terminal else Icons.Filled.Download,
+            icon = if (showUpdateAsPrimary || !state.rootfsInstalled) {
+                Icons.Filled.Download
+            } else {
+                Icons.Filled.Terminal
+            },
         )
 
-        if (state.rootfsInstalled && state.rootfsUpdateAvailable && onUpdateSystemClick != null) {
-            GlassButton(
-                text = stringResource(R.string.shell_start_update_button),
-                onClick = onUpdateSystemClick,
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Download,
-            )
+        if (showUpdateAsPrimary) {
             Text(
                 text = stringResource(R.string.shell_start_update_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            GlassButton(
+                text = stringResource(R.string.shell_start_primary_open),
+                onClick = onInstallOrOpenClick,
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.Terminal,
             )
         }
 
@@ -203,6 +215,53 @@ private fun RootfsStatusCard(state: StartUiState) {
             } else {
                 Text(
                     text = stringResource(R.string.shell_start_no_system),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComponentsCard(state: StartUiState) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.shell_start_components_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            state.installedComponents.forEach { component ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (component.present) {
+                            Icons.Filled.CheckCircle
+                        } else {
+                            Icons.Filled.Close
+                        },
+                        contentDescription = null,
+                        tint = if (component.present) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = component.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            state.installedPackageCount?.let { count ->
+                Text(
+                    text = stringResource(R.string.shell_start_package_count_format, count),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

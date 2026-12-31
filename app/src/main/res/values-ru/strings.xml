@@ -242,6 +242,14 @@
     <string name="shell_state_desktop_starting">Запуск рабочего стола…</string>
     <string name="shell_state_desktop_failed_title">Не удалось запустить рабочий стол</string>
     <string name="shell_state_desktop_retry_button">Повторить</string>
+    <string name="shell_state_desktop_exited">Гостевой десктоп завершился неожиданно. Подробности в logcat.</string>
+    <string name="shell_start_components_title">Установленные компоненты</string>
+    <string name="shell_start_package_count_format">Установлено пакетов: %1$d</string>
+    <string name="shell_installer_extract_stats_format">Файлов: %1$d • Распаковано: %2$s</string>
+    <string name="shell_installer_eta_label">Осталось</string>
+    <string name="shell_installer_eta_value_format">≈ %1$d сек</string>
+    <string name="shell_installer_extracted_label">Распаковано</string>
+    <string name="shell_installer_files_label">Файлов распаковано</string>
     <string name="shell_state_desktop_no_rootfs">Система ещё не установлена — сначала установите её на вкладке «Старт».</string>
     <string name="shell_state_desktop_exec_failed">Не удалось запустить гостевой десктоп. Подробности в logcat.</string>
     <string name="shell_state_terminal_exited">Сессия завершена (код %1$d)</string>

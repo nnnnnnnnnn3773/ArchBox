@@ -379,9 +379,15 @@ class RootfsInstaller(
             generationNumber = generation
 
             emit(InstallerState.Extracting(entriesExtracted = 0L, currentEntry = null))
-            val extraction = extractTarXz(archiveFile, allocatedDir, cancellationToken) { entries, entryName ->
+            val extraction = extractTarXz(archiveFile, allocatedDir, cancellationToken) { entries, entryName, bytesWritten ->
                 if (entries % EXTRACT_STATE_EMIT_EVERY == 0L || entries == 1L) {
-                    emit(InstallerState.Extracting(entriesExtracted = entries, currentEntry = entryName))
+                    emit(
+                        InstallerState.Extracting(
+                            entriesExtracted = entries,
+                            currentEntry = entryName,
+                            bytesWritten = bytesWritten,
+                        ),
+                    )
                 }
             }
             validateExtractedRootfs(allocatedDir)
@@ -569,7 +575,7 @@ class RootfsInstaller(
         archiveFile: File,
         destinationDir: File,
         cancellationToken: CancellationToken = NoOpCancellationToken,
-        onEntryProgress: (entriesExtracted: Long, entryName: String) -> Unit = { _, _ -> }
+        onEntryProgress: (entriesExtracted: Long, entryName: String, bytesWritten: Long) -> Unit = { _, _, _ -> }
     ): ExtractionResult {
         if (!archiveFile.isFile) {
             throw ExtractionException(
@@ -602,7 +608,7 @@ class RootfsInstaller(
                                 skippedSpecial = skippedSpecial,
                                 buffer = buffer
                             )
-                            onEntryProgress(entries, entry.getName())
+                            onEntryProgress(entries, entry.getName(), bytesWritten)
                         }
                     }
                 }

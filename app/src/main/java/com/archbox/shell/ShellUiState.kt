@@ -35,12 +35,22 @@ enum class LinuxDestination {
  *
  * `rootfsSizeBytes == null` means "installed, size unknown" (or unknown yet).
  */
+/** One named guest component and whether its binary exists in the rootfs. */
+data class ComponentStatus(
+    val name: String,
+    val present: Boolean,
+)
+
 data class StartUiState(
     val rootfsInstalled: Boolean = false,
     val rootfsSizeBytes: Long? = null,
     val rootfsVersion: String? = null,
     /** True when the installed generation's meta SHA-256 differs from the pinned asset. */
     val rootfsUpdateAvailable: Boolean = false,
+    /** Key guest binaries present in the installed rootfs (empty when not installed). */
+    val installedComponents: List<ComponentStatus> = emptyList(),
+    /** Package count from the guest pacman local db, null when unknown. */
+    val installedPackageCount: Int? = null,
     val deviceModel: String = Build.MODEL ?: "Unknown device",
     val androidVersion: String = Build.VERSION.RELEASE ?: "Unknown",
     val androidSdk: Int = Build.VERSION.SDK_INT,
@@ -91,6 +101,9 @@ data class InstallerUiState(
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
     val downloadSpeedBytesPerSecond: Long? = null,
+    /** Extraction progress (entries / bytes written); 0 outside the Extracting phase. */
+    val extractedEntries: Long = 0L,
+    val extractedBytes: Long = 0L,
     val errorMessage: String? = null,
     val failedStepIndex: Int? = null,
     val steps: List<InstallerStep> = defaultInstallerStepsFor(phase, failedStepIndex),

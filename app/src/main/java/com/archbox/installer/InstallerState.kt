@@ -49,7 +49,8 @@ sealed class InstallerState {
     /** Extracting the tar.xz archive into a new generation directory. */
     data class Extracting(
         val entriesExtracted: Long = 0L,
-        val currentEntry: String? = null
+        val currentEntry: String? = null,
+        val bytesWritten: Long = 0L
     ) : InstallerState()
 
     /** Applying pure-Kotlin provisioning steps to the extracted rootfs. */
