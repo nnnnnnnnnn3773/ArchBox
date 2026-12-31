@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
     private var pendingDesktopEnv: Map<String, String>? = null
     @Volatile
     private var desktopStarterCalled = false
+    @Volatile
+    private var desktopForceLabwc = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.applyToContext(newBase))
@@ -185,8 +187,16 @@ class MainActivity : ComponentActivity() {
                         if (!activity.isGuestDesktopAlive()) {
                             activity.desktopRunningState.value = false
                             withContext(Dispatchers.IO) { activity.reapGuestDesktop() }
-                            activity.desktopErrorState.value =
-                                activity.getString(R.string.shell_state_desktop_exited)
+                            if (!activity.desktopForceLabwc) {
+                                // KWin nested aborted: fall back once to the
+                                // plain labwc desktop instead of an error.
+                                activity.desktopForceLabwc = true
+                                activity.desktopErrorState.value = null
+                                activity.launchGuestDesktop()
+                            } else {
+                                activity.desktopErrorState.value =
+                                    activity.getString(R.string.shell_state_desktop_exited)
+                            }
                             break
                         }
                     }
@@ -430,6 +440,7 @@ class MainActivity : ComponentActivity() {
         val startPlasma = File(rootfsDir, "usr/bin/startplasma-wayland")
         val kwin = File(rootfsDir, "usr/bin/kwin_wayland")
         if (!startPlasma.isFile || !kwin.isFile) return false
+        if (desktopForceLabwc) return false
         try {
             for (d in listOf("tmp/.X11-unix", "tmp/.ICE-unix")) {
                 val dir = File(rootfsDir, d)
