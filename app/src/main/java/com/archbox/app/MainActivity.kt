@@ -225,6 +225,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Landscape while the desktop runs: the guest output is
+                // 1920x1080, so portrait would vertically stretch it.
+                LaunchedEffect(
+                    activity.desktopRunningState.value,
+                    activity.selectedTabState.value,
+                ) {
+                    val landscape = activity.desktopRunningState.value &&
+                        activity.selectedTabState.value == ShellTab.Desktop
+                    activity.requestedOrientation =
+                        if (landscape) {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
+                }
+
                 MainActivityHost(
                     host = host,
                     onClearTerminal = onClearTerminal,
@@ -337,7 +353,6 @@ class MainActivity : ComponentActivity() {
                     desktopErrorState.value = getString(R.string.shell_state_desktop_no_rootfs)
                     return@launch
                 }
-                ensureGuestShm(rootfsDir)
                 val usePlasma = prepareKdePlasma(rootfsDir)
                 val launcher = existingLauncher ?: NativeGuestLauncher(
                     rootfs = rootfsDir,
@@ -367,9 +382,16 @@ class MainActivity : ComponentActivity() {
                     display = null,
                 ).build() + envFromDesktopHost + GuestDesktopStarter.env(filesDir)
                 val mergedEnv = if (usePlasma) {
-                    // KDE Plasma (nested KWin inside the host Wayland compositor),
-                    // environment mirroring DroidDeck's droiddeck-desktop software path.
-                    baseEnv.filterKeys { !it.startsWith("WLR_") } + mapOf(
+                    // KDE Plasma session: /usr/local/bin/archbox-desktop (in
+                    // the image) owns the GPU/session env (Zink branch,
+                    // GALLIUM_THREAD=0, session bus, startplasma-wayland).
+                    // The app only passes the socket contract + DroidDeck
+                    // selection knobs through, and drops the labwc/wlroots
+                    // leftovers from the base env.
+                    baseEnv.filterKeys {
+                        !it.startsWith("WLR_") &&
+                            it != "LIBGL_ALWAYS_SOFTWARE" && it != "QT_QUICK_BACKEND"
+                    } + mapOf(
                         "XDG_SESSION_TYPE" to "wayland",
                         "XDG_CURRENT_DESKTOP" to "KDE",
                         "XDG_SESSION_DESKTOP" to "KDE",
@@ -377,33 +399,33 @@ class MainActivity : ComponentActivity() {
                         "KDE_FULL_SESSION" to "true",
                         "KDE_SESSION_VERSION" to "6",
                         "KDE_APPLICATIONS_AS_SCOPE" to "0",
-                        "QT_QPA_PLATFORM" to "wayland",
+                        "QT_QPA_PLATFORM" to "wayland;xcb",
+                        "QT_FORCE_STDERR_LOGGING" to "1",
                         "GDK_BACKEND" to "wayland,x11",
-                        "KWIN_COMPOSE" to "Q",
-                        "QT_QUICK_BACKEND" to "software",
-                        "LIBGL_ALWAYS_SOFTWARE" to "1",
-                        "GALLIUM_DRIVER" to "llvmpipe",
-                        "KWIN_USE_OVERLAYS" to "0",
-                        "LIBGL_KOPPER_DISABLE" to "true",
+                        // Explicit render node selection (DroidDeck does the
+                        // same on the launcher side): the guest /dev/dri node
+                        // is a symlink to the host DRM render node.
+                        "KWIN_RENDER_NODES" to "/dev/dri/renderD128",
+                        // KWin's QPA plugin refuses to load unless
+                        // applicationFilePath() ends with "kwin_wayland"
+                        // (it doesn't under manual-map: /proc/self/exe is the
+                        // Android app) -> force its own QPA unconditionally.
+                        "KWIN_FORCE_OWN_QPA" to "1",
                         "DD_DESKTOP" to "1",
                         "DD_WIDTH" to "1920",
                         "DD_HEIGHT" to "1080",
+                        "PATH" to "/usr/local/bin:/usr/bin:/bin",
                     )
                 } else {
                     baseEnv
                 }
 
                 val argv = if (usePlasma) {
-                    // Nested KWin as a Wayland client of the host compositor
-                    // (same flags DroidDeck's kwin_wayland_wrapper adds).
-                    listOf(
-                        "/usr/bin/kwin_wayland",
-                        "--wayland-display", "wayland-0",
-                        "--socket", "wayland-1",
-                        "--width", "1920",
-                        "--height", "1080",
-                        "--no-lockscreen",
-                    )
+                    // Image-owned session entry point (DroidDeck's
+                    // droiddeck-desktop analogue): env + PipeWire +
+                    // archbox-session-bus -> startplasma-wayland, which
+                    // orchestrates plasma_session/kwin/shell itself.
+                    listOf("/usr/bin/bash", "/usr/local/bin/archbox-desktop")
                 } else {
                     listOf("/usr/bin/labwc")
                 }
@@ -428,96 +450,20 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Prepares the KDE Plasma launch (same contract as DroidDeck):
-     *  - guest /tmp/.X11-unix and /tmp/.ICE-unix (1777) for Xwayland;
-     *  - /usr/local/bin/kwin_wayland_wrapper shim that turns the system
-     *    kwin_wayland_wrapper call into the nested Wayland backend of the
-     *    app's host compositor (--wayland-display wayland-0 --socket wayland-1
-     *    --width/--height --no-lockscreen), then execs the real wrapper.
-     * Returns true when Plasma can be started; false → caller falls back to labwc.
+     * KDE Plasma availability check. Everything else (session-bus script,
+     * kwin_wayland_wrapper shim, dbus config, /tmp dirs, splash handling) is
+     * owned by the image: /usr/local/bin/archbox-desktop and friends ship in
+     * the rootfs overlay. Returns true when Plasma can be started; false ->
+     * caller falls back to labwc.
      */
     private fun prepareKdePlasma(rootfsDir: File): Boolean {
+        if (desktopForceLabwc) return false
         val startPlasma = File(rootfsDir, "usr/bin/startplasma-wayland")
         val kwin = File(rootfsDir, "usr/bin/kwin_wayland")
-        if (!startPlasma.isFile || !kwin.isFile) return false
-        if (desktopForceLabwc) return false
-        try {
-            for (d in listOf("tmp/.X11-unix", "tmp/.ICE-unix")) {
-                val dir = File(rootfsDir, d)
-                if (!dir.isDirectory) dir.mkdirs()
-                runCatching { android.system.Os.chmod(dir.absolutePath, 1023 /* 01777 */) }
-            }
-            val wrapper = File(rootfsDir, "usr/local/bin/kwin_wayland_wrapper")
-            val script = """
-                |#!/bin/bash
-                |if [ "${'$'}{DD_DESKTOP:-}" = 1 ]; then
-                |  set -- --wayland-display "${'$'}{WAYLAND_DISPLAY:-wayland-0}" --socket wayland-1 --width "${'$'}{DD_WIDTH:-1920}" --height "${'$'}{DD_HEIGHT:-1080}" --no-lockscreen "${'$'}@"
-                |fi
-                |exec /usr/bin/kwin_wayland_wrapper "${'$'}@"
-                |""".trimMargin()
-            wrapper.parentFile?.mkdirs()
-            wrapper.writeText(script)
-            runCatching { android.system.Os.chmod(wrapper.absolutePath, 493 /* 0755 */) }
-            // Session bus launcher (port of DroidDeck's droiddeck-session-bus):
-            // socket under XDG_RUNTIME_DIR (host path) so bind() works.
-            val bus = File(rootfsDir, "usr/local/bin/archbox-session-bus")
-            val busScript = """
-                |#!/bin/bash
-                |set -u
-                |[ "${'$'}{1:-}" = -- ] && shift
-                |[ ${'$'}# -gt 0 ] || { echo "usage: archbox-session-bus [--] COMMAND [ARG...]" >&2; exit 2; }
-                |command -v dbus-daemon >/dev/null 2>&1 || { unset DBUS_SESSION_BUS_ADDRESS; exec "${'$'}@"; }
-                |dir=${'$'}(mktemp -d "${'$'}{XDG_RUNTIME_DIR:-/tmp}/bus.XXXXXX") || {
-                |  echo "archbox-session-bus: could not create the session bus directory" >&2
-                |  exit 127
-                |}
-                |bus=${'$'}dir/bus
-                |dbus-daemon --session --address="unix:path=${'$'}bus" --nofork --nopidfile &
-                |daemon=${'$'}!
-                |stop() {
-                |  kill "${'$'}daemon" 2>/dev/null
-                |  rm -f "${'$'}bus"
-                |  rmdir "${'$'}dir" 2>/dev/null
-                |}
-                |trap stop EXIT
-                |trap 'exit 129' HUP
-                |trap 'exit 130' INT
-                |trap 'exit 143' TERM
-                |for ((i = 0; i < 100; i++)); do
-                |  [ -S "${'$'}bus" ] && break
-                |  kill -0 "${'$'}daemon" 2>/dev/null || { echo "archbox-session-bus: dbus-daemon exited" >&2; exit 127; }
-                |  sleep 0.05
-                |done
-                |DBUS_SESSION_BUS_ADDRESS="unix:path=${'$'}bus" "${'$'}@"
-                |""".trimMargin()
-            bus.writeText(busScript)
-            runCatching { android.system.Os.chmod(bus.absolutePath, 493 /* 0755 */) }
-            return true
-        } catch (t: Throwable) {
-            Log.w(TAG, "prepareKdePlasma failed: ${t.message}")
-            return false
-        }
+        val desktopScript = File(rootfsDir, "usr/local/bin/archbox-desktop")
+        return startPlasma.isFile && kwin.isFile && desktopScript.isFile
     }
 
-    /**
-     * Guest /dev is a plain directory in the rootfs (no devtmpfs), so POSIX
-     * shm (wlroots keymaps, wayland clients: shm_open -> /dev/shm/...) needs
-     * <rootfs>/dev/shm to exist. The rootfs tar ships /dev read-only (dr-x);
-     * make it traversable/writable for the owner and create shm 1777.
-     */
-    private fun ensureGuestShm(rootfsDir: File) {
-        try {
-            val dev = File(rootfsDir, "dev")
-            if (dev.isDirectory) {
-                runCatching { android.system.Os.chmod(dev.absolutePath, 493 /* 0755 */) }
-            }
-            val shm = File(dev, "shm")
-            if (!shm.isDirectory) shm.mkdirs()
-            runCatching { android.system.Os.chmod(shm.absolutePath, 1023 /* 01777 */) }
-        } catch (t: Throwable) {
-            Log.w(TAG, "ensureGuestShm failed: ${t.message}")
-        }
-    }
 
     private fun isGuestDesktopAlive(): Boolean {
         val pid = desktopPid.get()

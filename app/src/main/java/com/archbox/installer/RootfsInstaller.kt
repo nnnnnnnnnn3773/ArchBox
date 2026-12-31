@@ -22,34 +22,35 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Pinned ArchBox-built Arch Linux ARM aarch64 rootfs (kde edition:
- * lite + KDE Plasma, release `rootfs-202612310759-kde-arm24` of the
+ * lite + KDE Plasma, release `rootfs-202612311406-kde-arm24` of the
  * ArchBox-rootfs repo, built by GitHub Actions on a native ARM runner
- * via pacstrap).
+ * via pacstrap; Mesa rebuilt with KGSL/freedreno Vulkan and KWin
+ * rebuilt with nested-desktop patches).
  * Verified 2026-12-31: GitHub release-asset digest and the release's
  * CI-generated SHA256SUMS.txt agree; size cross-checked against a live
  * HEAD Content-Length (see modules/m1-rootfs-pin/PINNED_ROOTFS.md).
  * Never pin a moving "latest" URL.
  */
 const val DEFAULT_ROOTFS_URL: String =
-    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz"
+    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612311406-kde-arm24/rootfs-kde.tar.xz"
 
 /** SHA-256 (lowercase hex) of the exact asset at [DEFAULT_ROOTFS_URL]. */
 const val PINNED_ROOTFS_SHA256_HEX: String =
-    "89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe"
+    "c6ebcf27dfd72ee118b3ae9a8e8f5236f2def90dfa6bc056433aad4560ad1b29"
 
 /** Exact byte size of that asset. */
-const val PINNED_ROOTFS_SIZE_BYTES: Long = 686_014_428L
+const val PINNED_ROOTFS_SIZE_BYTES: Long = 925_795_592L
 
 /**
  * Free-space headroom required before an install starts (~6 GiB). It must
  * cover the compressed download, the extracted rootfs (several times larger)
  * and this installer's temporary generation directory.
  */
-// 6 GiB exactly (the KDE edition archive is 654 MiB and extracts to
-// several GiB). (Was 2.5 GiB for the lite edition; originally
+// 8 GiB (the KDE edition archive is 883 MiB and extracts to several GiB,
+// including the in-image Mesa/KWin build toolchains). (Was 2.5 GiB for the lite edition; originally
 // 2500 * 1024^3 = 2.5 TiB — caught on-device 2026-12-30:
 // "required=2684354560000" on a phone with ~49 GB free.)
-const val MIN_FREE_SPACE_BYTES: Long = 6_442_450_944L
+const val MIN_FREE_SPACE_BYTES: Long = 8_589_934_592L
 
 private val SHA256_HEX_REGEX = Regex("[0-9a-fA-F]{64}")
 

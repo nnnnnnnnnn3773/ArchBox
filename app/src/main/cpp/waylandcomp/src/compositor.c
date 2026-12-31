@@ -41,6 +41,7 @@
 #include "sc_layer.h"
 #include "ahb_swapchain.h"
 #include "viewporter-server-protocol.h"
+#include "single-pixel-buffer-v1-server-protocol.h"
 #include "desktop-v1-server-protocol.h"
 #include "presentation-time-server-protocol.h"
 #include "pointer-constraints-unstable-v1-server-protocol.h"
@@ -675,6 +676,70 @@ static void fire_frames(struct wl_list *frames) {
     }
 }
 
+/* ---- wp_single_pixel_buffer_manager_v1: plain wl_buffers carrying one
+ * solid 1x1 pixel (32-bit-per-channel RGBA, premultiplied). KWin 6.8 refuses
+ * to nest in a compositor without this global, so it must exist before any
+ * Plasma session can start; rendering reuses the SHM image path with a
+ * single uploaded pixel, stretched by the surface's viewport destination. */
+struct sp_buffer { uint32_t r, g, b, a; };
+
+static void sp_buffer_destroy_req(struct wl_client *c, struct wl_resource *r) {
+    wl_resource_destroy(r);
+}
+static const struct wl_buffer_interface sp_buffer_impl = {
+    .destroy = sp_buffer_destroy_req,
+};
+static void sp_buffer_resource_destroy(struct wl_resource *r) {
+    free(wl_resource_get_user_data(r));
+}
+static struct sp_buffer *get_sp_buffer(struct wl_resource *buffer) {
+    if (buffer && wl_resource_instance_of(buffer, &wl_buffer_interface, &sp_buffer_impl))
+        return wl_resource_get_user_data(buffer);
+    return NULL;
+}
+static uint8_t sp_u32_to_u8(uint32_t v) {
+    return (uint8_t)(((uint64_t)v * 255u + 2147483647u) / 4294967295u);
+}
+static void sp_manager_destroy(struct wl_client *c, struct wl_resource *r) {
+    wl_resource_destroy(r);
+}
+static void sp_create_u32_rgba_buffer(struct wl_client *c, struct wl_resource *r, uint32_t id,
+                                      uint32_t cr, uint32_t cg, uint32_t cb, uint32_t ca) {
+    struct sp_buffer *sp = calloc(1, sizeof(*sp));
+    if (!sp) { wl_client_post_no_memory(c); return; }
+    sp->r = cr; sp->g = cg; sp->b = cb; sp->a = ca;
+    struct wl_resource *buf = wl_resource_create(c, &wl_buffer_interface,
+                                                 wl_resource_get_version(r), id);
+    if (!buf) { free(sp); wl_client_post_no_memory(c); return; }
+    wl_resource_set_implementation(buf, &sp_buffer_impl, sp, sp_buffer_resource_destroy);
+}
+static const struct wp_single_pixel_buffer_manager_v1_interface sp_manager_impl = {
+    .destroy = sp_manager_destroy,
+    .create_u32_rgba_buffer = sp_create_u32_rgba_buffer,
+};
+static void bind_single_pixel_buffer(struct wl_client *c, void *data, uint32_t ver, uint32_t id) {
+    struct wl_resource *r = wl_resource_create(c, &wp_single_pixel_buffer_manager_v1_interface, ver, id);
+    if (!r) { wl_client_post_no_memory(c); return; }
+    wl_resource_set_implementation(r, &sp_manager_impl, NULL, NULL);
+}
+static void take_single_pixel(struct surface *s, const struct sp_buffer *sp, struct wl_resource *buffer) {
+    /* ARGB8888 in memory (little-endian B,G,R,A bytes), premultiplied like wl_shm. */
+    uint32_t px = ((uint32_t)sp_u32_to_u8(sp->a) << 24) | ((uint32_t)sp_u32_to_u8(sp->r) << 16) |
+                  ((uint32_t)sp_u32_to_u8(sp->g) << 8) | (uint32_t)sp_u32_to_u8(sp->b);
+    if (s->shm_img && (vkp_image_width(s->shm_img) != 1 || vkp_image_height(s->shm_img) != 1)) {
+        vkp_image_destroy(s->shm_img);
+        s->shm_img = NULL;
+    }
+    if (!s->shm_img) s->shm_img = vkp_image_create_shm(1, 1);
+    if (s->shm_img) vkp_image_upload_shm(s->shm_img, &px, 4);
+    wl_buffer_send_release(buffer);
+    s->buf_w = 1;
+    s->buf_h = 1;
+    s->buf_alpha = 1;
+    s->has_content = s->shm_img != NULL;
+    g_stat_shm++;
+}
+
 /* Copy a committed wl_shm buffer into the surface's image and release the buffer. */
 static void take_shm(struct surface *s, struct wl_shm_buffer *shm, struct wl_resource *buffer) {
     int32_t w = wl_shm_buffer_get_width(shm), h = wl_shm_buffer_get_height(shm);
@@ -939,6 +1004,7 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
         struct wl_resource *buffer = s->pending_buffer;
         struct dmabuf_buffer *db = get_dmabuf(buffer);
         struct wl_shm_buffer *shm = buffer && !db ? wl_shm_buffer_get(buffer) : NULL;
+        struct sp_buffer *sp = buffer && !db && !shm ? get_sp_buffer(buffer) : NULL;
 
         /* The previous content is replaced before reaching the screen. */
         feedback_discard_all(&s->feedback);
@@ -955,6 +1021,9 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
             if (buffer) wl_buffer_send_release(buffer);
         } else if (db) {
             take_dmabuf(s, db, buffer);
+        } else if (sp) {
+            drop_dmabuf(s, 1);
+            take_single_pixel(s, sp, buffer);
         } else if (shm) {
             drop_dmabuf(s, 1);
             take_shm(s, shm, buffer);
@@ -3393,6 +3462,7 @@ int wnc_wayland_run(void) {
     wl_global_create(display, &wl_compositor_interface, 6, NULL, bind_compositor);
     wl_global_create(display, &wl_subcompositor_interface, 1, NULL, bind_subcompositor);
     wl_global_create(display, &wp_viewporter_interface, 1, NULL, bind_viewporter);
+    wl_global_create(display, &wp_single_pixel_buffer_manager_v1_interface, 1, NULL, bind_single_pixel_buffer);
     wl_display_init_shm(display); /* wl_shm global + pool/buffer handling */
     /* libdecor binds wl_output at 4; a lower version is a protocol error for the client. */
     wl_global_create(display, &wl_output_interface, 4, NULL, bind_output);

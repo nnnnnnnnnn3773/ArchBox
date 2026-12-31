@@ -19,7 +19,7 @@ import java.io.File
 /**
  * Pins the default Arch Linux ARM aarch64 rootfs download to the exact
  * ArchBox-built kde asset (ArchBox-rootfs release
- * `rootfs-202612310759-kde-arm24`) documented in
+ * `rootfs-202612311406-kde-arm24`) documented in
  * `modules/m1-rootfs-pin/PINNED_ROOTFS.md`.
  *
  * These expected values are intentionally hardcoded here (not derived from
@@ -63,7 +63,7 @@ class InstallerPinTest {
 
     @Test
     fun pinnedSizeMatchesExpectedValue() {
-        assertEquals(686_014_428L, PINNED_ROOTFS_SIZE_BYTES)
+        assertEquals(EXPECTED_SIZE_BYTES, PINNED_ROOTFS_SIZE_BYTES)
         assertEquals(EXPECTED_SIZE_BYTES, PINNED_ROOTFS_SIZE_BYTES)
         assertTrue(PINNED_ROOTFS_SIZE_BYTES > 0L)
     }
@@ -84,7 +84,7 @@ class InstallerPinTest {
         )
 
         assertEquals(PINNED_ROOTFS_SIZE_BYTES, config.expectedSizeBytes)
-        assertEquals(686_014_428L, config.expectedSizeBytes)
+        assertEquals(EXPECTED_SIZE_BYTES, config.expectedSizeBytes)
 
         // ArchBox tarballs wrap everything under rootfs-kde/.
         assertTrue(config.stripFirstComponent, "InstallerConfig.stripFirstComponent must default to true")
@@ -132,16 +132,16 @@ class InstallerPinTest {
 
     companion object {
         private const val PINNED_URL_PREFIX: String =
-            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/"
+            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612311406-kde-arm24/"
 
         private const val EXPECTED_URL: String =
-            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz"
+            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612311406-kde-arm24/rootfs-kde.tar.xz"
 
         /** Verbatim from the "Primary pin" table in modules/m1-rootfs-pin/PINNED_ROOTFS.md. */
         private const val EXPECTED_SHA256_HEX: String =
-            "89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe"
+            "c6ebcf27dfd72ee118b3ae9a8e8f5236f2def90dfa6bc056433aad4560ad1b29"
 
-        private const val EXPECTED_SIZE_BYTES: Long = 686_014_428L
+        private const val EXPECTED_SIZE_BYTES: Long = 925_795_592L
 
         private val SHA256_LOWERCASE_HEX_REGEX = Regex("[0-9a-f]{64}")
     }

@@ -317,6 +317,13 @@ static const unsigned int kTrapNrs[] = {
 #ifdef __NR_symlinkat
     __NR_symlinkat,
 #endif
+    /* AF_UNIX bind/connect path translation (see handle_bind_connect). */
+#ifdef __NR_bind
+    __NR_bind,
+#endif
+#ifdef __NR_connect
+    __NR_connect,
+#endif
 };
 
 /* ------------------------------------------------------------------ */
@@ -1454,6 +1461,60 @@ static long handle_path_single(long nr, unsigned long long a[6],
     return raw;
 }
 
+/* bind/connect (a0=fd, a1=sockaddr*, a2=addrlen): AF_UNIX filesystem
+ * paths under /tmp/ are guest paths (Xwayland sockets); rewrite them
+ * into the rootfs so bind()/connect() land on a real host directory.
+ * Everything else (abstract sockets, non-Unix families, host-exempt
+ * absolute paths such as XDG_RUNTIME_DIR sockets in files/) passes
+ * through unchanged. The translated sockaddr goes into g_pt_scratch,
+ * which the filter ALLOWs for these numbers (arg1 sentinel), so the
+ * nested raw syscall is not re-trapped. */
+static long bind_connect_passthrough(long nr, unsigned long long a[6]) {
+    t_in_passthrough = 1;
+    long raw = arch_raw_syscall6(nr, (long)a[0], (long)a[1], (long)a[2], 0, 0, 0);
+    t_in_passthrough = 0;
+    return raw;
+}
+
+static long handle_bind_connect(long nr, unsigned long long a[6],
+                                ucontext_t *uc) {
+    (void)uc;
+    const unsigned short *sa = (const unsigned short *)(uintptr_t)a[1];
+    if (!sa || a[2] < 3 || sa[0] != 1 /* AF_UNIX */ || !g_pt_cfg.rootfs) {
+        return bind_connect_passthrough(nr, a);
+    }
+    const char *sun = (const char *)(uintptr_t)a[1] + 2;
+    size_t maxlen = (size_t)a[2] - 2;
+    char guest[256];
+    size_t n = 0;
+    while (n < maxlen && n < sizeof(guest) - 1 && sun[n] != '\0') {
+        guest[n] = sun[n];
+        n++;
+    }
+    guest[n] = '\0';
+    /* Only absolute guest /tmp/ paths are rewritten. */
+    if (guest[0] != '/' || n < 5 || guest[1] != 't' || guest[2] != 'm' ||
+        guest[3] != 'p' || guest[4] != '/') {
+        return bind_connect_passthrough(nr, a);
+    }
+    size_t rl = 0;
+    while (g_pt_cfg.rootfs[rl] != '\0') rl++;
+    while (rl > 1 && g_pt_cfg.rootfs[rl - 1] == '/') rl--;
+    if (2 + rl + n + 1 > sizeof(g_pt_scratch)) {
+        return bind_connect_passthrough(nr, a);
+    }
+    unsigned short *osa = (unsigned short *)g_pt_scratch;
+    char *out = g_pt_scratch + 2;
+    osa[0] = 1;
+    for (size_t i = 0; i < rl; i++) out[i] = g_pt_cfg.rootfs[i];
+    for (size_t i = 0; i <= n; i++) out[rl + i] = guest[i];
+    t_in_passthrough = 1;
+    long raw = arch_raw_syscall6(nr, (long)a[0], (long)(uintptr_t)g_pt_scratch,
+                                 (long)(2 + rl + n + 1), 0, 0, 0);
+    t_in_passthrough = 0;
+    return raw;
+}
+
 /* Two-path syscalls: linkat (a0,a1,a2,a3), renameat2 (a0,a1,a2,a3).
  * Executed in-handler like handle_path_single. */
 static long handle_path_double(long nr, unsigned long long a[6],
@@ -1755,6 +1816,14 @@ __attribute__((used)) static void arch_sigsys_handler_body(int sig,
 #ifdef __NR_symlinkat
     } else if (nr == __NR_symlinkat) {
         ret = handle_symlinkat(a, uc);
+#endif
+#ifdef __NR_bind
+    } else if (nr == __NR_bind) {
+        ret = handle_bind_connect(nr, a, uc);
+#endif
+#ifdef __NR_connect
+    } else if (nr == __NR_connect) {
+        ret = handle_bind_connect(nr, a, uc);
 #endif
 #ifdef __NR_execve
     } else if (nr == __NR_execve) {
@@ -2202,6 +2271,12 @@ static size_t build_filter(struct sock_filter *f, size_t cap,
 #endif
 #ifdef __NR_execveat
             __NR_execveat,
+#endif
+#ifdef __NR_bind
+            __NR_bind,
+#endif
+#ifdef __NR_connect
+            __NR_connect,
 #endif
         };
         for (size_t k = 0; k < sizeof(kPaNrs) / sizeof(kPaNrs[0]); k++) {
