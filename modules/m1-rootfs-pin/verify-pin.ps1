@@ -12,7 +12,7 @@
   the defaults here, PINNED_ROOTFS.md and RootfsInstaller.kt together.
 
   Prints PASS and exits 0 on match; prints FAIL and exits 1 on any mismatch
-  or download error. The asset is 273,283,896 bytes; do not run this against
+  or download error. The asset is 686,014,428 bytes; do not run this against
   an asset over ~400 MB without intending a large download.
 
 .EXAMPLE
@@ -20,13 +20,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Url = 'https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz',
-    [string]$ExpectedSha256 = '2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7',
-    [long]$ExpectedSize = 273283896,
+    [string]$Url = 'https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz',
+    [string]$ExpectedSha256 = '89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe',
+    [long]$ExpectedSize = 686014428,
     # Empty = <script dir>\dl, resolved after the param block ($PSScriptRoot
     # is not populated inside a param default value).
     [string]$OutDir = '',
-    [string]$FileName = 'rootfs-lite.tar.xz'
+    [string]$FileName = 'rootfs-kde.tar.xz'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -18,8 +18,8 @@ import java.io.File
 
 /**
  * Pins the default Arch Linux ARM aarch64 rootfs download to the exact
- * ArchBox-built lite asset (ArchBox-rootfs release
- * `rootfs-202612310749-lite-arm24`) documented in
+ * ArchBox-built kde asset (ArchBox-rootfs release
+ * `rootfs-202612310759-kde-arm24`) documented in
  * `modules/m1-rootfs-pin/PINNED_ROOTFS.md`.
  *
  * These expected values are intentionally hardcoded here (not derived from
@@ -40,8 +40,8 @@ class InstallerPinTest {
         )
         assertEquals(EXPECTED_URL, DEFAULT_ROOTFS_URL)
         assertTrue(
-            DEFAULT_ROOTFS_URL.endsWith("rootfs-lite.tar.xz"),
-            "DEFAULT_ROOTFS_URL must name the ArchBox lite aarch64 asset: $DEFAULT_ROOTFS_URL",
+            DEFAULT_ROOTFS_URL.endsWith("rootfs-kde.tar.xz"),
+            "DEFAULT_ROOTFS_URL must name the ArchBox kde aarch64 asset: $DEFAULT_ROOTFS_URL",
         )
         // A moving "latest" URL would silently invalidate the pinned hash.
         assertFalse(
@@ -63,7 +63,7 @@ class InstallerPinTest {
 
     @Test
     fun pinnedSizeMatchesExpectedValue() {
-        assertEquals(273_283_896L, PINNED_ROOTFS_SIZE_BYTES)
+        assertEquals(686_014_428L, PINNED_ROOTFS_SIZE_BYTES)
         assertEquals(EXPECTED_SIZE_BYTES, PINNED_ROOTFS_SIZE_BYTES)
         assertTrue(PINNED_ROOTFS_SIZE_BYTES > 0L)
     }
@@ -84,9 +84,9 @@ class InstallerPinTest {
         )
 
         assertEquals(PINNED_ROOTFS_SIZE_BYTES, config.expectedSizeBytes)
-        assertEquals(273_283_896L, config.expectedSizeBytes)
+        assertEquals(686_014_428L, config.expectedSizeBytes)
 
-        // ArchBox tarballs wrap everything under rootfs-lite/.
+        // ArchBox tarballs wrap everything under rootfs-kde/.
         assertTrue(config.stripFirstComponent, "InstallerConfig.stripFirstComponent must default to true")
     }
 
@@ -132,16 +132,16 @@ class InstallerPinTest {
 
     companion object {
         private const val PINNED_URL_PREFIX: String =
-            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/"
+            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/"
 
         private const val EXPECTED_URL: String =
-            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz"
+            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz"
 
         /** Verbatim from the "Primary pin" table in modules/m1-rootfs-pin/PINNED_ROOTFS.md. */
         private const val EXPECTED_SHA256_HEX: String =
-            "2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7"
+            "89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe"
 
-        private const val EXPECTED_SIZE_BYTES: Long = 273_283_896L
+        private const val EXPECTED_SIZE_BYTES: Long = 686_014_428L
 
         private val SHA256_LOWERCASE_HEX_REGEX = Regex("[0-9a-f]{64}")
     }

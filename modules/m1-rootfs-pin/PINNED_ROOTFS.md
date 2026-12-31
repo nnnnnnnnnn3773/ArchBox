@@ -1,42 +1,53 @@
 # Pinned Arch Linux ARM aarch64 rootfs
 
-Primary pin as of 2026-12-31: the ArchBox-built lite rootfs published by
-ArchBox-rootfs CI (release `rootfs-202612310749-lite-arm24`), wired into
+Primary pin as of 2026-12-31: the ArchBox-built kde rootfs (lite + KDE
+Plasma) published by ArchBox-rootfs CI (release
+`rootfs-202612310759-kde-arm24`), wired into
 `app/src/main/java/com/archbox/installer/RootfsInstaller.kt`.
-The previous proot-distro v4.34.2 pin is preserved below as superseded
-history; the ThothTerm / official-tarball notes stay as alternatives record.
+Superseded pins (lite edition `rootfs-202612310749-lite-arm24` and the
+proot-distro v4.34.2 pin before it) are preserved below as history; the
+ThothTerm / official-tarball notes stay as alternatives record.
 
 ## Primary pin (chosen)
 
 | Field | Value |
 |---|---|
-| Asset name | `rootfs-lite.tar.xz` |
-| Download URL (`browser_download_url`) | `https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz` |
-| Size (bytes) | `273283896` (273.3 MB decimal / 260.6 MiB) |
-| SHA-256 (lowercase hex) | `2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7` |
+| Asset name | `rootfs-kde.tar.xz` |
+| Download URL (`browser_download_url`) | `https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz` |
+| Size (bytes) | `686014428` (686.0 MB decimal / 654.3 MiB) |
+| SHA-256 (lowercase hex) | `89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe` |
 
 ### Exact source of the hash and size
 
 - SHA-256 (two independent sources, required to agree):
   1. GitHub's release-asset `digest` field (REST API) for this asset on
-     release `rootfs-202612310749-lite-arm24`:
-     `sha256:2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7`.
+     release `rootfs-202612310759-kde-arm24`:
+     `sha256:89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe`.
   2. The release's own `SHA256SUMS.txt` asset (CI `sha256sum` output):
-     `2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7  rootfs-lite.tar.xz`.
+     `89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe  rootfs-kde.tar.xz`.
      Fetched and compared 2026-12-31 — identical.
-- Size: REST API asset `size` = `273283896`, cross-checked the same day
+- Size: REST API asset `size` = `686014428`, cross-checked the same day
   with a live `HEAD` on the download URL (following the 302 to GitHub's
-  asset CDN): `Content-Length: 273283896`.
-- Build provenance: ArchBox-rootfs GitHub Actions run `52926044127`
+  asset CDN): `Content-Length: 686014428`.
+- Build provenance: ArchBox-rootfs GitHub Actions run `52927031055`
   (native `ubuntu-24.04-arm`, pacstrap + provision; archive verified in
   CI to contain `usr/bin/labwc`, `usr/bin/foot`, `usr/bin/weston`).
-  `packages-lite.txt` on the same release lists every installed package.
+  `packages-kde.txt` on the same release lists every installed package
+  (585 packages; includes `kwin 6.8.4-3`, `plasma-workspace 6.8.4-1`,
+  `plasma-desktop 6.8.4-1`, `mesa 1:26.3.3-1`).
 - Live re-verification: `verify-pin.ps1` in this directory downloads the
   asset and compares `Get-FileHash -Algorithm SHA256` against the pin
   above (defaults updated to this pin on 2026-12-31).
 
-### Previous pin (superseded 2026-12-31)
+### Previous pins (superseded)
 
+- Lite edition (superseded the same day by the kde edition above):
+  `rootfs-202612310749-lite-arm24` / `rootfs-lite.tar.xz`, size
+  `273283896`, SHA-256
+  `2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7`
+  (ArchBox-rootfs run `52926044127`). Superseded because the primary
+  image is now the desktop (KDE Plasma) edition; lite remains
+  buildable on demand.
 - Asset: `archlinux-aarch64-pd-v4.34.2.tar.xz` from
   `termux/proot-distro` release `v4.34.2` (last asset-bearing release;
   v4.35+ and v5.x publish no tarballs), size `163892644`,
@@ -56,12 +67,12 @@ history; the ThothTerm / official-tarball notes stay as alternatives record.
 
 ```kotlin
 const val DEFAULT_ROOTFS_URL: String =
-    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz"
+    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz"
 
 const val PINNED_ROOTFS_SHA256_HEX: String =
-    "2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7"
+    "89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe"
 
-const val PINNED_ROOTFS_SIZE_BYTES: Long = 273_283_896L
+const val PINNED_ROOTFS_SIZE_BYTES: Long = 686_014_428L
 ```
 
 ## Fallback URL (documented, not drop-in yet)
@@ -106,7 +117,7 @@ proot bootstrap, and it is also `.tar.gz`.
 
 ### Recommendation
 
-1. Pin the ArchBox-built lite `.tar.xz` asset as primary (current pin above): versioned immutable tag, exact `packages.txt` package set including the Wayland desktop stack, XZ format consumable by the existing extractor unchanged.
+1. Pin the ArchBox-built kde `.tar.xz` asset as primary (current pin above): versioned immutable tag, exact `packages.txt` package set including the KDE Plasma desktop stack, XZ format consumable by the existing extractor unchanged.
 2. Keep ThothTerm's reproducible `.tar.gz` rootfs as the documented fallback, and switch only together with adding a gzip extractor path to the installer.
 3. Do not pin the official ArchLinuxARM `latest.tar.gz`: unversioned, 829 MB, bare-metal-oriented, and its checksum cannot stay valid.
 

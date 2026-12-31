@@ -21,32 +21,35 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Pinned ArchBox-built Arch Linux ARM aarch64 rootfs (lite edition,
- * release `rootfs-202612310749-lite-arm24` of the ArchBox-rootfs repo,
- * built by GitHub Actions on a native ARM runner via pacstrap).
+ * Pinned ArchBox-built Arch Linux ARM aarch64 rootfs (kde edition:
+ * lite + KDE Plasma, release `rootfs-202612310759-kde-arm24` of the
+ * ArchBox-rootfs repo, built by GitHub Actions on a native ARM runner
+ * via pacstrap).
  * Verified 2026-12-31: GitHub release-asset digest and the release's
  * CI-generated SHA256SUMS.txt agree; size cross-checked against a live
  * HEAD Content-Length (see modules/m1-rootfs-pin/PINNED_ROOTFS.md).
  * Never pin a moving "latest" URL.
  */
 const val DEFAULT_ROOTFS_URL: String =
-    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz"
+    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310759-kde-arm24/rootfs-kde.tar.xz"
 
 /** SHA-256 (lowercase hex) of the exact asset at [DEFAULT_ROOTFS_URL]. */
 const val PINNED_ROOTFS_SHA256_HEX: String =
-    "2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7"
+    "89b19322c62a6f837ddb109abbe0868febb23318191f3447f8739fd1eb3cfbbe"
 
 /** Exact byte size of that asset. */
-const val PINNED_ROOTFS_SIZE_BYTES: Long = 273_283_896L
+const val PINNED_ROOTFS_SIZE_BYTES: Long = 686_014_428L
 
 /**
- * Free-space headroom required before an install starts (~2.5 GiB). It must
+ * Free-space headroom required before an install starts (~6 GiB). It must
  * cover the compressed download, the extracted rootfs (several times larger)
  * and this installer's temporary generation directory.
  */
-// 2.5 GiB exactly. (Was 2500 * 1024^3 = 2.5 TiB — caught on-device 2026-12-30:
+// 6 GiB exactly (the KDE edition archive is 654 MiB and extracts to
+// several GiB). (Was 2.5 GiB for the lite edition; originally
+// 2500 * 1024^3 = 2.5 TiB — caught on-device 2026-12-30:
 // "required=2684354560000" on a phone with ~49 GB free.)
-const val MIN_FREE_SPACE_BYTES: Long = 2_684_354_560L
+const val MIN_FREE_SPACE_BYTES: Long = 6_442_450_944L
 
 private val SHA256_HEX_REGEX = Regex("[0-9a-fA-F]{64}")
 
@@ -65,7 +68,7 @@ fun interface ProgressCallback {
  * @property expectedSizeBytes exact archive size, or -1 when unknown. When
  * known it is enforced on the resumed/final file and via Range handling.
  * @property minFreeSpaceBytes free space required on the files volume before
- * downloading starts; see [MIN_FREE_SPACE_BYTES].
+ * downloading starts; see [MIN_FREE_SPACE_BYTES] (~6 GiB for the KDE edition).
  */
 data class InstallerConfig(
     val url: String = DEFAULT_ROOTFS_URL,
@@ -96,8 +99,8 @@ data class InstallerConfig(
     val guestProvisioningHook: (suspend (rootfs: File) -> Boolean)? = null,
     /**
      * Strip the single top-level directory inside the archive (ArchBox
-     * release tarballs wrap everything under `rootfs-lite/`). Set false
-     * for flat tarballs.
+     * release tarballs wrap everything under `rootfs-<edition>/`). Set
+     * false for flat tarballs.
      */
     val stripFirstComponent: Boolean = true,
     /** Download progress is throttled to at most this cadence (plus a final call). */
