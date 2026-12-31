@@ -165,7 +165,18 @@ class MainActivity : ComponentActivity() {
                                 activity.desktopStarterCalled = true
                             },
                             autoRegisterKeyboard = false,
-                            onSessionReady = { session -> activity.desktopSession = session },
+                            onSessionReady = { session ->
+                                activity.desktopSession = session
+                                // Reattach after activity recreation: the
+                                // starter was not called for this attach
+                                // (fresh attaches call it first, synchronously
+                                // in the same layout callback), so a guest
+                                // from the previous instance is presumably
+                                // still presenting on this host session.
+                                if (session != null && !activity.desktopStarterCalled) {
+                                    activity.desktopRunningState.value = true
+                                }
+                            },
                         )
                     },
                     onDesktopKeyboardClick = { activity.toggleDesktopKeyboard() },
@@ -269,8 +280,11 @@ class MainActivity : ComponentActivity() {
 
     private fun isGuestDesktopAlive(): Boolean {
         val pid = desktopPid.get()
-        if (pid <= 0) return false
-        val launcher = desktopLauncher ?: return false
+        // Unknown pid (activity recreated mid-session; the guest from the
+        // previous instance may still be alive on the same host session):
+        // assume alive instead of falsely declaring death.
+        if (pid <= 0) return true
+        val launcher = desktopLauncher ?: return true
         return try {
             launcher.isAlive(pid)
         } catch (t: Throwable) {
@@ -279,14 +293,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGuestDesktop() {
-        // Reattach after activity recreation (rotation): the host session
-        // and the guest from the previous instance are still alive, but
-        // this instance never got the fresh-attach starter call. Treat as
-        // already running instead of exec'ing a second guest compositor.
-        if (!desktopStarterCalled && WaylandSession.hasActiveSession()) {
-            desktopRunningState.value = true
-            return
-        }
+        // Explicit press = explicit intent: always exec. (A previous
+        // instance's guest, if still alive, lost its host compositor with
+        // the old process and exits on its own; after in-process
+        // recreation the user pressing Launch again is aware.)
         desktopErrorState.value = null
         startGuestDesktop(pendingDesktopEnv ?: GuestDesktopStarter.env(filesDir))
     }
