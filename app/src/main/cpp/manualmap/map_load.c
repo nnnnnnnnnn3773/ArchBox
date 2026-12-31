@@ -1507,6 +1507,69 @@ int arch_manual_reexec_guest(const char *host_target,
         memcpy(target_copy, host_target, tl + 1);
         host_target = target_copy;
     }
+    /* Shebang scripts: re-exec through the interpreter parsed from the
+     * first line ("#!/bin/bash" or "#!/usr/bin/env bash"), kernel-style:
+     * argv = [interp, (optional arg), script, original argv[1..]]. */
+    static int shebang_depth;
+    if (shebang_depth < 4) {
+        int sfd = open(host_target, O_RDONLY | O_CLOEXEC);
+        if (sfd >= 0) {
+            char head[256];
+            ssize_t hn = read(sfd, head, sizeof(head) - 1);
+            close(sfd);
+            if (hn >= 2 && head[0] == '#' && head[1] == '!') {
+                size_t e = 2;
+                while (e < (size_t)hn && head[e] != '\n' && head[e] != '\r') e++;
+                head[e] = '\0';
+                char *p = head + 2;
+                while (*p == ' ' || *p == '\t') p++;
+                char interp[200];
+                size_t il = 0;
+                while (*p && *p != ' ' && *p != '\t' && il + 1 < sizeof(interp)) interp[il++] = *p++;
+                interp[il] = '\0';
+                if (il > 0) {
+                    char optarg[120];
+                    while (*p == ' ' || *p == '\t') p++;
+                    size_t ol = 0;
+                    while (*p && *p != ' ' && *p != '\t' && ol + 1 < sizeof(optarg)) optarg[ol++] = *p++;
+                    optarg[ol] = '\0';
+                    /* Guest path of the script: argv[0] when absolute, else
+                     * host path with the rootfs prefix stripped. */
+                    char script_guest[1024];
+                    if (guest_argv && guest_argv[0] && guest_argv[0][0] == '/') {
+                        snprintf(script_guest, sizeof(script_guest), "%s", guest_argv[0]);
+                    } else {
+                        size_t rl = strlen(rootfs);
+                        while (rl > 1 && rootfs[rl - 1] == '/') rl--;
+                        if (strncmp(host_target, rootfs, rl) == 0 && host_target[rl] == '/') {
+                            snprintf(script_guest, sizeof(script_guest), "%s", host_target + rl);
+                        } else {
+                            snprintf(script_guest, sizeof(script_guest), "%s", host_target);
+                        }
+                    }
+                    size_t g_argc = 0;
+                    if (guest_argv) while (g_argc < 256 && guest_argv[g_argc]) g_argc++;
+                    char **nargv = (char **)malloc(sizeof(char *) * (g_argc + 4));
+                    if (nargv) {
+                        size_t k = 0;
+                        nargv[k++] = interp;
+                        if (ol > 0) nargv[k++] = optarg;
+                        nargv[k++] = script_guest;
+                        for (size_t i = 1; i < g_argc; i++) nargv[k++] = guest_argv[i];
+                        nargv[k] = NULL;
+                        char host_interp[1024];
+                        snprintf(host_interp, sizeof(host_interp), "%s%s",
+                                 rootfs, interp[0] == '/' ? interp : interp);
+                        shebang_depth++;
+                        int r = arch_manual_reexec_guest(host_interp, nargv, guest_envp,
+                                                         rootfs, keep_fd, fake_euid, fake_egid);
+                        shebang_depth--;
+                        return r;
+                    }
+                }
+            }
+        }
+    }
     size_t gargc = 0;
     if (guest_argv) {
         while (gargc < 256 && guest_argv[gargc]) gargc++;

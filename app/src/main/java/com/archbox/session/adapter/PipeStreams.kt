@@ -28,14 +28,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  * failure must not mask the real error.
  */
 
-/** Parent (read) end of a stdout/stderr pipe. Delegates to a [FileInputStream] over [descriptor]. */
+/**
+ * Parent (read) end of a stdout/stderr pipe, backed by the ParcelFileDescriptor
+ * itself (`autoCloseInputStream`): the PFD owns the fd until the stream closes.
+ * Do NOT build this over a `detachFd()`-ed descriptor: detachFd invalidates the
+ * FileDescriptor wrapper (fd becomes -1) and every read fails with EBADF
+ * (observed on device: the guest desktop stderr reader died instantly).
+ */
 class GuestPipeInputStream internal constructor(
     /** Raw fd number, retained for diagnostics (the stream owns it). */
     val rawFd: Int,
-    descriptor: FileDescriptor,
+    pfd: ParcelFileDescriptor,
 ) : InputStream() {
 
-    private val delegate = FileInputStream(descriptor)
+    private val delegate = ParcelFileDescriptor.AutoCloseInputStream(pfd)
     private val closedFlag = AtomicBoolean(false)
 
     val isClosed: Boolean get() = closedFlag.get()
@@ -62,14 +68,14 @@ class GuestPipeInputStream internal constructor(
     override fun toString(): String = "GuestPipeInputStream(fd=$rawFd, closed=$isClosed)"
 }
 
-/** Parent (write) end of a guest stdin pipe. Delegates to a [FileOutputStream] over [descriptor]. */
+/** Parent (write) end of a guest stdin pipe, backed by the ParcelFileDescriptor (autoCloseOutputStream). */
 class GuestPipeOutputStream internal constructor(
     /** Raw fd number, retained for diagnostics (the stream owns it). */
     val rawFd: Int,
-    descriptor: FileDescriptor,
+    pfd: ParcelFileDescriptor,
 ) : OutputStream() {
 
-    private val delegate = FileOutputStream(descriptor)
+    private val delegate = ParcelFileDescriptor.AutoCloseOutputStream(pfd)
     private val closedFlag = AtomicBoolean(false)
 
     val isClosed: Boolean get() = closedFlag.get()
@@ -105,15 +111,20 @@ class GuestPipeOutputStream internal constructor(
  * end, and on failure so no fd leaks. Idempotent close via [Os.close].
  */
 internal class RawFdHandle(
-    val fd: Int,
-    private val descriptor: FileDescriptor,
+    pfd: ParcelFileDescriptor,
 ) : Closeable {
 
+    val fd: Int = pfd.fd
+    private val owner = pfd
     private val closedFlag = AtomicBoolean(false)
 
     override fun close() {
         if (closedFlag.compareAndSet(false, true)) {
-            closeDescriptorQuietly(descriptor)
+            try {
+                owner.close()
+            } catch (_: IOException) {
+                // best-effort cleanup
+            }
         }
     }
 }
@@ -165,16 +176,16 @@ class GuestStreams(
 
 /** stdout/stderr direction: parent reads, guest writes. Child end is [InputPipe.child]. */
 internal fun createInputPipe(): InputPipe {
-    val (parent, child) = createPipePair(parentIsReadEnd = true) { fd, descriptor ->
-        GuestPipeInputStream(fd, descriptor)
+    val (parent, child) = createPipePair(parentIsReadEnd = true) { fd, pfd ->
+        GuestPipeInputStream(fd, pfd)
     }
     return InputPipe(parent, child)
 }
 
 /** stdin direction: parent writes, guest reads. Child end is [OutputPipe.child]. */
 internal fun createOutputPipe(): OutputPipe {
-    val (parent, child) = createPipePair(parentIsReadEnd = false) { fd, descriptor ->
-        GuestPipeOutputStream(fd, descriptor)
+    val (parent, child) = createPipePair(parentIsReadEnd = false) { fd, pfd ->
+        GuestPipeOutputStream(fd, pfd)
     }
     return OutputPipe(parent, child)
 }
@@ -191,7 +202,7 @@ internal fun createOutputPipe(): OutputPipe {
  */
 private fun <S : Closeable> createPipePair(
     parentIsReadEnd: Boolean,
-    makeParent: (fd: Int, descriptor: FileDescriptor) -> S,
+    makeParent: (fd: Int, pfd: ParcelFileDescriptor) -> S,
 ): Pair<S, RawFdHandle> {
     val pfds = ParcelFileDescriptor.createPipe() // IOException: nothing allocated yet
     if (pfds.size != 2) {
@@ -201,41 +212,23 @@ private fun <S : Closeable> createPipePair(
     val parentPfd = if (parentIsReadEnd) pfds[0] else pfds[1]
     val childPfd = if (parentIsReadEnd) pfds[1] else pfds[0]
 
-    // Capture FileDescriptor wrappers BEFORE detachFd(): detachFd() clears the
-    // PFD's fd (after which getFileDescriptor() would fail), but wrappers
-    // captured now are independent objects still holding the fd number.
-    val parentDescriptor = parentPfd.fileDescriptor
-    val childDescriptor = childPfd.fileDescriptor
-
+    // Ownership without detachFd(): the parent stream wraps the PFD
+    // (autoCloseInputStream/OutputStream owns the fd and closes it exactly
+    // once), the child handle closes its PFD right after execMapped returns
+    // (the loader dup()s the raw fd into the guest).
     var parent: S? = null
     var child: RawFdHandle? = null
-    var parentDetached = false
-    var childDetached = false
     try {
-        val parentFd = parentPfd.detachFd().also { parentDetached = true }
-        val childFd = childPfd.detachFd().also { childDetached = true }
-        val parentStream = makeParent(parentFd, parentDescriptor)
-        val childHandle = RawFdHandle(childFd, childDescriptor)
+        val parentStream = makeParent(parentPfd.fd, parentPfd)
+        val childHandle = RawFdHandle(childPfd)
         parent = parentStream
         child = childHandle
         return parentStream to childHandle
     } catch (t: Throwable) {
         val parentStream = parent
-        if (parentStream != null) {
-            parentStream.closeQuietly()
-        } else if (parentDetached) {
-            closeDescriptorQuietly(parentDescriptor)
-        } else {
-            parentPfd.closeQuietly()
-        }
+        if (parentStream != null) parentStream.closeQuietly() else parentPfd.closeQuietly()
         val childHandle = child
-        if (childHandle != null) {
-            childHandle.closeQuietly()
-        } else if (childDetached) {
-            closeDescriptorQuietly(childDescriptor)
-        } else {
-            childPfd.closeQuietly()
-        }
+        if (childHandle != null) childHandle.closeQuietly() else childPfd.closeQuietly()
         throw t
     }
 }

@@ -1384,6 +1384,22 @@ static int pt_resolve_one(int dirfd, const char *guest, char *out,
  * platform trap nested -> t_in_passthrough answers -ENOSYS ->
  * glibc falls back (faccessat2->faccessat, statx->fstatat,
  * openat2->openat). */
+/* Fake-root: report stat ownership as our fake ids (0:0) so ownership
+ * checks (dbus: XDG_RUNTIME_DIR, /tmp) agree with getuid()==0. */
+static void patch_stat_ids_aarch64(unsigned long long buf_addr) {
+    if (!buf_addr) return;
+    unsigned int *p = (unsigned int *)(uintptr_t)buf_addr;
+    p[6] = 0; /* st_uid at offset 24 */
+    p[7] = 0; /* st_gid at offset 28 */
+}
+
+static void patch_statx_ids(unsigned long long buf_addr) {
+    if (!buf_addr) return;
+    unsigned int *p = (unsigned int *)(uintptr_t)buf_addr;
+    p[5] = 0; /* stx_uid at offset 20 */
+    p[6] = 0; /* stx_gid at offset 24 */
+}
+
 static long handle_path_single(long nr, unsigned long long a[6],
                                ucontext_t *uc) {
     (void)uc;
@@ -1427,6 +1443,14 @@ static long handle_path_single(long nr, unsigned long long a[6],
                                  (long)(uintptr_t)g_pt_scratch, (long)a[2],
                                  (long)a[3], (long)a[4], (long)a[5]);
     t_in_passthrough = 0;
+    if (raw == 0) {
+#ifdef __NR_newfstatat
+        if (nr == __NR_newfstatat) patch_stat_ids_aarch64(a[2]);
+#endif
+#ifdef __NR_statx
+        if (nr == __NR_statx) patch_statx_ids(a[4]);
+#endif
+    }
     return raw;
 }
 

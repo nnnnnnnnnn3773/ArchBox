@@ -11,6 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -21,6 +24,9 @@ import com.archbox.desktop.DesktopHost
 import com.archbox.desktop.DesktopKeyForwardingHandle
 import com.archbox.desktop.GuestDesktopStarter
 import com.archbox.desktop.registerKeyForwarding
+import com.archbox.desktop.turnip.AdrenotoolsDrivers
+import com.archbox.desktop.turnip.GpuProbe
+import com.archbox.desktop.turnip.selectTurnip
 import com.archbox.host.ArchBoxHost
 import com.archbox.host.MainActivityHost
 import com.archbox.host.RootfsDetector
@@ -82,7 +88,14 @@ class MainActivity : ComponentActivity() {
     private val desktopRunningState = mutableStateOf(false)
     private val desktopStartingState = mutableStateOf(false)
     private val desktopErrorState = mutableStateOf<String?>(null)
-    private val desktopLoginRequiredState = mutableStateOf(false)
+    private val desktopPendingTextState = mutableStateOf<String?>(null)
+    private val driverReadyState = mutableStateOf(false)
+    private val driverPathState = mutableStateOf("")
+    private val driverLibraryState = mutableStateOf("")
+    private val installedDriversState = mutableStateOf<List<String>>(emptyList())
+    private val driverStatusState = mutableStateOf<String?>(null)
+    private val driverDownloadInFlight = AtomicBoolean(false)
+    private val driverBrowserState = mutableStateOf(com.archbox.shell.DriverBrowserUi())
     private val selectedTabState = mutableStateOf(ShellTab.Start)
     @Volatile
     private var pendingDesktopEnv: Map<String, String>? = null
@@ -99,10 +112,23 @@ class MainActivity : ComponentActivity() {
         // Manual key registration (DesktopHost composed with
         // autoRegisterKeyboard=false below; second registration would throw).
         keyForwardingHandle = registerKeyForwarding(this) { desktopSession }
+        // System Back leaves the fullscreen desktop (no on-screen Kill
+        // button): stop the guest desktop, bars and app nav return.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (desktopRunningState.value || desktopStartingState.value) {
+                    killGuestDesktop()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
         setContent {
             ArchBoxTheme {
                 val activity = this@MainActivity
                 val startState by host.startState.collectAsStateWithLifecycle()
+                val settingsState by host.settingsState.collectAsStateWithLifecycle()
 
                 var terminalSession by remember { mutableStateOf<TermSession?>(null) }
                 val onClearTerminal: () -> Unit = { /* no-op: TermSession has no clear() yet */ }
@@ -125,6 +151,29 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Desktop tab opened: pick up an already installed Turnip
+                // driver (no network) so the compositor can use it. No
+                // auto-start and no auto-download here — the user starts
+                // the system or downloads the driver from System settings.
+                LaunchedEffect(activity.selectedTabState.value) {
+                    if (activity.selectedTabState.value != ShellTab.Desktop) return@LaunchedEffect
+                    val drivers = AdrenotoolsDrivers(filesDir)
+                    val (installed, ready) = withContext(Dispatchers.IO) {
+                        val list = drivers.enumerateInstalled().map { id ->
+                            val d = drivers.resolveCompositorDriver()?.takeIf { it.id == id }
+                            if (d != null) "${d.name} (${d.version})" else drivers.getDriverName(id)
+                        }
+                        val drv = drivers.resolveCompositorDriver()
+                        list to drv
+                    }
+                    activity.installedDriversState.value = installed
+                    if (ready != null && !activity.driverReadyState.value) {
+                        activity.driverPathState.value = ready.driverPath
+                        activity.driverLibraryState.value = ready.libraryName
+                        activity.driverReadyState.value = true
+                    }
+                }
+
                 // Death watcher: if the guest desktop process exits on its
                 // own (crash, backend failure), surface the error instead of
                 // an eternal black "running" surface. Kill clears pid +
@@ -135,15 +184,9 @@ class MainActivity : ComponentActivity() {
                         if (!activity.desktopRunningState.value) break
                         if (!activity.isGuestDesktopAlive()) {
                             activity.desktopRunningState.value = false
-                            activity.desktopLoginRequiredState.value = false
-                            val status = withContext(Dispatchers.IO) {
-                                activity.reapGuestDesktop()
-                            }
-                            activity.desktopErrorState.value = if (status >= 0) {
-                                activity.getString(R.string.shell_state_desktop_exited_code, status)
-                            } else {
+                            withContext(Dispatchers.IO) { activity.reapGuestDesktop() }
+                            activity.desktopErrorState.value =
                                 activity.getString(R.string.shell_state_desktop_exited)
-                            }
                             break
                         }
                     }
@@ -188,48 +231,55 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     desktopSurfaceContent = {
-                        DesktopHost(
-                            activity = activity,
-                            // Manual launch: remember the fresh-attach env;
-                            // the guest starts from the Launch button (or
-                            // Retry), not automatically on tab open.
-                            sessionStarter = { env ->
-                                activity.pendingDesktopEnv = env
-                                activity.desktopStarterCalled = true
-                            },
-                            autoRegisterKeyboard = false,
-                            onSessionReady = { session ->
-                                activity.desktopSession = session
-                                // Reattach after activity recreation: the
-                                // starter was not called for this attach
-                                // (fresh attaches call it first, synchronously
-                                // in the same layout callback), so a guest
-                                // from the previous instance is presumably
-                                // still presenting on this host session.
-                                if (session != null && !activity.desktopStarterCalled) {
-                                    activity.desktopRunningState.value = true
-                                }
-                            },
-                        )
+                        // Host compositor may attach only once the Turnip
+                        // driver is staged: its driverPath/libraryName are
+                        // captured at first layout (WaylandSession.attach).
+                        if (activity.driverReadyState.value) {
+                            DesktopHost(
+                                activity = activity,
+                                sessionStarter = { env ->
+                                    activity.pendingDesktopEnv = env
+                                    activity.desktopStarterCalled = true
+                                },
+                                driverPath = activity.driverPathState.value,
+                                libraryName = activity.driverLibraryState.value,
+                                autoRegisterKeyboard = false,
+                                onSessionReady = { session ->
+                                    activity.desktopSession = session
+                                    if (session != null && !activity.desktopStarterCalled) {
+                                        activity.desktopRunningState.value = true
+                                    }
+                                },
+                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize())
+                        }
                     },
                     onDesktopKeyboardClick = { activity.toggleDesktopKeyboard() },
                     onDesktopClipboardClick = { activity.refreshDesktopClipboard() },
                     onDesktopFullscreenClick = { activity.toggleDesktopFullscreen() },
                     onDesktopKillClick = { activity.killGuestDesktop() },
-                    desktopSurfaceReady = activity.desktopRunningState.value &&
-                        !activity.desktopLoginRequiredState.value,
+                    desktopSurfaceReady = activity.driverReadyState.value &&
+                        activity.desktopRunningState.value,
                     desktopErrorMessage = activity.desktopErrorState.value,
                     desktopLaunchVisible = !activity.desktopRunningState.value &&
                         !activity.desktopStartingState.value &&
                         activity.desktopErrorState.value == null,
+                    desktopPendingText = activity.desktopPendingTextState.value,
                     onDesktopLaunchClick = { activity.launchGuestDesktop() },
                     onDesktopRetryClick = { activity.launchGuestDesktop() },
-                    desktopLoginVisible = activity.desktopLoginRequiredState.value,
-                    onDesktopLoginClick = { activity.desktopLoginRequiredState.value = false },
-                    onDesktopLoginCancelClick = {
-                        activity.desktopLoginRequiredState.value = false
-                        activity.killGuestDesktop()
+                    desktopGpuDriver = settingsState.gpuDriver,
+                    onDesktopGpuDriverChange = { driver ->
+                        host.onSettingsChange(settingsState.copy(gpuDriver = driver))
                     },
+                    installedDriverInfo = activity.installedDriversState.value,
+                    driverDownloadStatus = activity.driverStatusState.value,
+                    driverBrowser = activity.driverBrowserState.value,
+                    onOpenDriverBrowser = { activity.openDriverBrowser() },
+                    onCloseDriverBrowser = { activity.driverBrowserState.value = com.archbox.shell.DriverBrowserUi() },
+                    onDriverRepoPick = { repo -> activity.loadDriverRepo(repo) },
+                    onDriverRepoBack = { activity.driverBrowserBack() },
+                    onDriverPick = { driver -> activity.downloadPickedDriver(driver) },
                     onTabSelected = { activity.selectedTabState.value = it },
                 )
             }
@@ -277,42 +327,80 @@ class MainActivity : ComponentActivity() {
                     desktopErrorState.value = getString(R.string.shell_state_desktop_no_rootfs)
                     return@launch
                 }
+                ensureGuestShm(rootfsDir)
+                val usePlasma = prepareKdePlasma(rootfsDir)
                 val launcher = existingLauncher ?: NativeGuestLauncher(
                     rootfs = rootfsDir,
                     onStdout = { pid, chunk ->
-                        val text = chunk.toString(Charsets.UTF_8)
-                        Log.d(TAG, "guest[$pid] stdout: ${text.trimEnd()}")
-                        appendGuestDesktopLog("[$pid] stdout: $text")
+                        Log.d(TAG, "guest[$pid] stdout: ${chunk.toString(Charsets.UTF_8).trimEnd()}")
                     },
                     onStderr = { pid, chunk ->
-                        val text = chunk.toString(Charsets.UTF_8)
-                        Log.w(TAG, "guest[$pid] stderr: ${text.trimEnd()}")
-                        appendGuestDesktopLog("[$pid] stderr: $text")
+                        Log.w(TAG, "guest[$pid] stderr: ${chunk.toString(Charsets.UTF_8).trimEnd()}")
                     },
                     closeStdinOnExec = true,
+                    readerBufferSize = 2048,
                     logger = { message -> Log.w(TAG, message) },
                 ).also { desktopLauncher = it }
 
-                val mergedEnv = GuestEnv(
+                // Wait for the embedded compositor to open its wayland-0
+                // socket before starting the guest compositor (CronyX does
+                // the same via WaylandSession.awaitReady).
+                if (!WaylandSession.awaitReady(20_000)) {
+                    Log.w(TAG, "host wayland compositor did not become ready in time")
+                    desktopErrorState.value = getString(R.string.shell_state_desktop_exec_failed)
+                    return@launch
+                }
+
+                val baseEnv = GuestEnv(
                     rootfs = rootfsDir,
                     waylandRuntimeDir = GuestDesktopStarter.runtimeDir(filesDir),
                     display = null,
                 ).build() + envFromDesktopHost + GuestDesktopStarter.env(filesDir)
+                val mergedEnv = if (usePlasma) {
+                    // KDE Plasma (nested KWin inside the host Wayland compositor),
+                    // environment mirroring DroidDeck's droiddeck-desktop software path.
+                    baseEnv.filterKeys { !it.startsWith("WLR_") } + mapOf(
+                        "XDG_SESSION_TYPE" to "wayland",
+                        "XDG_CURRENT_DESKTOP" to "KDE",
+                        "XDG_SESSION_DESKTOP" to "KDE",
+                        "DESKTOP_SESSION" to "plasma",
+                        "KDE_FULL_SESSION" to "true",
+                        "KDE_SESSION_VERSION" to "6",
+                        "KDE_APPLICATIONS_AS_SCOPE" to "0",
+                        "QT_QPA_PLATFORM" to "wayland",
+                        "GDK_BACKEND" to "wayland,x11",
+                        "KWIN_COMPOSE" to "Q",
+                        "QT_QUICK_BACKEND" to "software",
+                        "LIBGL_ALWAYS_SOFTWARE" to "1",
+                        "GALLIUM_DRIVER" to "llvmpipe",
+                        "KWIN_USE_OVERLAYS" to "0",
+                        "LIBGL_KOPPER_DISABLE" to "true",
+                        "DD_DESKTOP" to "1",
+                        "DD_WIDTH" to "1920",
+                        "DD_HEIGHT" to "1080",
+                    )
+                } else {
+                    baseEnv
+                }
 
-                val pid = launcher.exec(
-                    argv = listOf("/usr/bin/dbus-launch", "--exit-with-session", "labwc"),
-                    env = mergedEnv,
-                    cwd = null,
-                )
+                val argv = if (usePlasma) {
+                    // Nested KWin as a Wayland client of the host compositor
+                    // (same flags DroidDeck's kwin_wayland_wrapper adds).
+                    listOf(
+                        "/usr/bin/kwin_wayland",
+                        "--wayland-display", "wayland-0",
+                        "--socket", "wayland-1",
+                        "--width", "1920",
+                        "--height", "1080",
+                        "--no-lockscreen",
+                    )
+                } else {
+                    listOf("/usr/bin/labwc")
+                }
+                val pid = launcher.exec(argv = argv, env = mergedEnv, cwd = null)
                 desktopPid.set(pid)
                 desktopRunningState.value = true
                 desktopErrorState.value = null
-                desktopLoginRequiredState.value = true
-                appendGuestDesktopLog("\n=== guest desktop start pid=$pid ===\n")
-                appendGuestDesktopLog(
-                    "env: " + mergedEnv.entries.sortedBy { it.key }
-                        .joinToString(" ") { "${it.key}=${it.value}" } + "\n",
-                )
                 Log.i(TAG, "guest desktop started pid=$pid rootfs=${rootfsDir.absolutePath}")
             } catch (e: CancellationException) {
                 throw e
@@ -326,6 +414,97 @@ class MainActivity : ComponentActivity() {
                 desktopStartingState.value = false
                 desktopStartInFlight.set(false)
             }
+        }
+    }
+
+    /**
+     * Prepares the KDE Plasma launch (same contract as DroidDeck):
+     *  - guest /tmp/.X11-unix and /tmp/.ICE-unix (1777) for Xwayland;
+     *  - /usr/local/bin/kwin_wayland_wrapper shim that turns the system
+     *    kwin_wayland_wrapper call into the nested Wayland backend of the
+     *    app's host compositor (--wayland-display wayland-0 --socket wayland-1
+     *    --width/--height --no-lockscreen), then execs the real wrapper.
+     * Returns true when Plasma can be started; false → caller falls back to labwc.
+     */
+    private fun prepareKdePlasma(rootfsDir: File): Boolean {
+        val startPlasma = File(rootfsDir, "usr/bin/startplasma-wayland")
+        val kwin = File(rootfsDir, "usr/bin/kwin_wayland")
+        if (!startPlasma.isFile || !kwin.isFile) return false
+        try {
+            for (d in listOf("tmp/.X11-unix", "tmp/.ICE-unix")) {
+                val dir = File(rootfsDir, d)
+                if (!dir.isDirectory) dir.mkdirs()
+                runCatching { android.system.Os.chmod(dir.absolutePath, 1023 /* 01777 */) }
+            }
+            val wrapper = File(rootfsDir, "usr/local/bin/kwin_wayland_wrapper")
+            val script = """
+                |#!/bin/bash
+                |if [ "${'$'}{DD_DESKTOP:-}" = 1 ]; then
+                |  set -- --wayland-display "${'$'}{WAYLAND_DISPLAY:-wayland-0}" --socket wayland-1 --width "${'$'}{DD_WIDTH:-1920}" --height "${'$'}{DD_HEIGHT:-1080}" --no-lockscreen "${'$'}@"
+                |fi
+                |exec /usr/bin/kwin_wayland_wrapper "${'$'}@"
+                |""".trimMargin()
+            wrapper.parentFile?.mkdirs()
+            wrapper.writeText(script)
+            runCatching { android.system.Os.chmod(wrapper.absolutePath, 493 /* 0755 */) }
+            // Session bus launcher (port of DroidDeck's droiddeck-session-bus):
+            // socket under XDG_RUNTIME_DIR (host path) so bind() works.
+            val bus = File(rootfsDir, "usr/local/bin/archbox-session-bus")
+            val busScript = """
+                |#!/bin/bash
+                |set -u
+                |[ "${'$'}{1:-}" = -- ] && shift
+                |[ ${'$'}# -gt 0 ] || { echo "usage: archbox-session-bus [--] COMMAND [ARG...]" >&2; exit 2; }
+                |command -v dbus-daemon >/dev/null 2>&1 || { unset DBUS_SESSION_BUS_ADDRESS; exec "${'$'}@"; }
+                |dir=${'$'}(mktemp -d "${'$'}{XDG_RUNTIME_DIR:-/tmp}/bus.XXXXXX") || {
+                |  echo "archbox-session-bus: could not create the session bus directory" >&2
+                |  exit 127
+                |}
+                |bus=${'$'}dir/bus
+                |dbus-daemon --session --address="unix:path=${'$'}bus" --nofork --nopidfile &
+                |daemon=${'$'}!
+                |stop() {
+                |  kill "${'$'}daemon" 2>/dev/null
+                |  rm -f "${'$'}bus"
+                |  rmdir "${'$'}dir" 2>/dev/null
+                |}
+                |trap stop EXIT
+                |trap 'exit 129' HUP
+                |trap 'exit 130' INT
+                |trap 'exit 143' TERM
+                |for ((i = 0; i < 100; i++)); do
+                |  [ -S "${'$'}bus" ] && break
+                |  kill -0 "${'$'}daemon" 2>/dev/null || { echo "archbox-session-bus: dbus-daemon exited" >&2; exit 127; }
+                |  sleep 0.05
+                |done
+                |DBUS_SESSION_BUS_ADDRESS="unix:path=${'$'}bus" "${'$'}@"
+                |""".trimMargin()
+            bus.writeText(busScript)
+            runCatching { android.system.Os.chmod(bus.absolutePath, 493 /* 0755 */) }
+            return true
+        } catch (t: Throwable) {
+            Log.w(TAG, "prepareKdePlasma failed: ${t.message}")
+            return false
+        }
+    }
+
+    /**
+     * Guest /dev is a plain directory in the rootfs (no devtmpfs), so POSIX
+     * shm (wlroots keymaps, wayland clients: shm_open -> /dev/shm/...) needs
+     * <rootfs>/dev/shm to exist. The rootfs tar ships /dev read-only (dr-x);
+     * make it traversable/writable for the owner and create shm 1777.
+     */
+    private fun ensureGuestShm(rootfsDir: File) {
+        try {
+            val dev = File(rootfsDir, "dev")
+            if (dev.isDirectory) {
+                runCatching { android.system.Os.chmod(dev.absolutePath, 493 /* 0755 */) }
+            }
+            val shm = File(dev, "shm")
+            if (!shm.isDirectory) shm.mkdirs()
+            runCatching { android.system.Os.chmod(shm.absolutePath, 1023 /* 01777 */) }
+        } catch (t: Throwable) {
+            Log.w(TAG, "ensureGuestShm failed: ${t.message}")
         }
     }
 
@@ -343,17 +522,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val desktopLogLock = Any()
-
-    /** Append helper: guest desktop stdout/stderr also lands in a file (logcat is unreliable on some ROMs). */
-    private fun appendGuestDesktopLog(text: String) {
-        synchronized(desktopLogLock) {
-            runCatching {
-                File(filesDir, "guest-desktop.log").appendText(text)
-            }
-        }
-    }
-
     /** Reaps the guest desktop child and returns its decoded exit status, or -1 when unavailable. */
     private fun reapGuestDesktop(): Int {
         val pid = desktopPid.get()
@@ -367,12 +535,153 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGuestDesktop() {
-        // Explicit press = explicit intent: always exec. (A previous
-        // instance's guest, if still alive, lost its host compositor with
-        // the old process and exits on its own; after in-process
-        // recreation the user pressing Launch again is aware.)
+        if (desktopStartingState.value) return
         desktopErrorState.value = null
-        startGuestDesktop(pendingDesktopEnv ?: GuestDesktopStarter.env(filesDir))
+        // Software driver choice = skip host Turnip (system Vulkan; usually
+        // fails with dmabuf-less Adreno, kept as explicit opt-out only).
+        val gpuMode = host.settingsState.value.gpuDriver
+        if (driverReadyState.value) {
+            startGuestDesktop(pendingDesktopEnv ?: GuestDesktopStarter.env(filesDir))
+            return
+        }
+        desktopStartingState.value = true
+        lifecycleScope.launch {
+            try {
+                val ready = withContext(Dispatchers.IO) { prepareHostDriver(gpuMode) }
+                if (!ready) return@launch
+                startGuestDesktop(pendingDesktopEnv ?: GuestDesktopStarter.env(filesDir))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "desktop driver prepare failed: ${t.message}", t)
+                desktopErrorState.value = getString(
+                    R.string.shell_state_desktop_driver_failed,
+                    t.message ?: t.javaClass.simpleName,
+                )
+                desktopStartingState.value = false
+                desktopPendingTextState.value = null
+            }
+        }
+    }
+
+    // --- In-app Turnip driver browser (CronyX DriverResolver scheme):
+    // repositories -> release zip assets -> download & install. ---
+
+    private fun openDriverBrowser() {
+        val resolver = com.archbox.desktop.turnip.DriverResolver(cacheDir)
+        driverBrowserState.value = com.archbox.shell.DriverBrowserUi(
+            visible = true,
+            repos = resolver.repositories.map {
+                com.archbox.shell.DriverRepoItem(it, resolver.displayName(it))
+            },
+        )
+    }
+
+    private fun driverBrowserBack() {
+        val cur = driverBrowserState.value
+        driverBrowserState.value = cur.copy(selectedRepo = null, drivers = emptyList(), busy = false, status = null)
+    }
+
+    private fun loadDriverRepo(repo: String) {
+        val cur = driverBrowserState.value
+        if (cur.busy) return
+        driverBrowserState.value = cur.copy(selectedRepo = repo, drivers = emptyList(), busy = true, status = null)
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val list = com.archbox.desktop.turnip.DriverResolver(cacheDir).fetchDrivers(repo)
+                driverBrowserState.value = driverBrowserState.value.copy(
+                    drivers = list,
+                    busy = false,
+                    status = if (list.isEmpty()) "В репозитории нет zip-драйверов" else null,
+                )
+            } catch (t: Throwable) {
+                driverBrowserState.value = driverBrowserState.value.copy(
+                    busy = false,
+                    status = getString(R.string.shell_state_desktop_driver_failed, t.message ?: t.javaClass.simpleName),
+                )
+            }
+        }
+    }
+
+    private fun downloadPickedDriver(driver: com.archbox.desktop.turnip.DriverInfo) {
+        if (driverDownloadInFlight.compareAndSet(false, true)) {
+            driverBrowserState.value = driverBrowserState.value.copy(
+                busy = true,
+                status = getString(R.string.shell_desktop_driver_downloading),
+            )
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val resolver = com.archbox.desktop.turnip.DriverResolver(cacheDir)
+                    val zip = resolver.download(driver) { pct ->
+                        driverBrowserState.value = driverBrowserState.value.copy(
+                            status = "Загрузка драйвера: $pct%",
+                        )
+                    }
+                    val drivers = AdrenotoolsDrivers(filesDir)
+                    val id = drivers.installDriver(zip, driver.name)
+                    zip.delete()
+                    if (id == null) {
+                        throw java.io.IOException("архив не подходит как драйвер (нет meta.json/ELF aarch64)")
+                    }
+                    val installed = drivers.resolveCompositorDriver()
+                    driverBrowserState.value = driverBrowserState.value.copy(
+                        busy = false,
+                        status = "Установлен: ${drivers.getDriverName(id)}",
+                    )
+                    if (installed != null) {
+                        driverPathState.value = installed.driverPath
+                        driverLibraryState.value = installed.libraryName
+                        driverReadyState.value = true
+                    }
+                    installedDriversState.value = drivers.enumerateInstalled().map { did ->
+                        val d = drivers.resolveCompositorDriver()?.takeIf { it.id == did }
+                        if (d != null) "${d.name} (${d.version})" else drivers.getDriverName(did)
+                    }
+                } catch (t: Throwable) {
+                    Log.e(TAG, "driver install failed: ${t.message}", t)
+                    driverBrowserState.value = driverBrowserState.value.copy(
+                        busy = false,
+                        status = getString(R.string.shell_state_desktop_driver_failed, t.message ?: t.javaClass.simpleName),
+                    )
+                } finally {
+                    driverDownloadInFlight.set(false)
+                }
+            }
+        }
+    }
+
+    /**
+     * Stages the host Turnip driver for the embedded compositor (CronyX scheme):
+     * probe GL renderer -> selectTurnip -> AdrenotoolsDrivers.ensureAuto downloads a
+     * driver zip from the CronyX repositories into filesDir/turnip/ and installs it.
+     * Returns true when the compositor may attach (driver staged or software mode).
+     */
+    private fun prepareHostDriver(gpuMode: com.archbox.shell.GpuDriver): Boolean {
+        if (gpuMode == com.archbox.shell.GpuDriver.Software) {
+            driverPathState.value = ""
+            driverLibraryState.value = ""
+            driverReadyState.value = true
+            return true
+        }
+        val renderer = GpuProbe.renderer()
+        val choice = selectTurnip(renderer, android.os.Build.SOC_MODEL ?: "")
+        if (choice.kind == com.archbox.desktop.turnip.TurnipChoice.Kind.SOFTWARE_FALLBACK) {
+            // Non-Adreno: no host Turnip exists; let the compositor use its fallback.
+            driverPathState.value = ""
+            driverLibraryState.value = ""
+            driverReadyState.value = true
+            return true
+        }
+        val drivers = AdrenotoolsDrivers(filesDir)
+        val installed = drivers.resolveCompositorDriver()
+        val drv = installed ?: drivers.ensureAuto(cacheDir) { label, pct ->
+            desktopPendingTextState.value = "Загрузка драйвера Turnip… $pct% ($label)"
+        }
+        driverPathState.value = drv.driverPath
+        driverLibraryState.value = drv.libraryName
+        driverReadyState.value = true
+        desktopPendingTextState.value = null
+        return true
     }
 
     private fun toggleDesktopKeyboard() {
@@ -421,7 +730,6 @@ class MainActivity : ComponentActivity() {
         if (rc == 0) {
             desktopPid.set(NO_PID)
             desktopRunningState.value = false
-            desktopLoginRequiredState.value = false
             Log.i(TAG, "sent SIGTERM to guest desktop pid=$pid")
         } else {
             Log.e(TAG, "killGuest(pid=$pid) failed rc=$rc errno=${runCatching { ManualLoader.lastError() }.getOrDefault(-1)}")

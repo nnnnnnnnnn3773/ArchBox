@@ -7,6 +7,7 @@ import android.view.View
 import android.view.Window
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -147,7 +148,7 @@ fun DesktopHost(
     }
 
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.fillMaxSize(),
         factory = { context ->
             FrameLayout(context).apply {
                 val container = this
@@ -163,25 +164,31 @@ fun DesktopHost(
                 addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                     if (!holder.attached && right > left && bottom > top) {
                         holder.attached = true
-                        val reattach = WaylandSession.hasActiveSession()
-                        val cfg = desktopConfig(
-                            filesDir = activity.filesDir,
-                            driverPath = driverPath,
-                            libraryName = libraryName,
-                            outputWidth = outputWidth,
-                            outputHeight = outputHeight,
-                            refreshHz = refreshHz,
-                        )
-                        session.attach(container, 0, cfg, reattach)
-                        // Fresh session only: on re-attach the guest process
-                        // and native compositor survived detach(), so the
-                        // guest must NOT be started a second time. Attach
-                        // first so the Wayland socket exists (or is about to)
-                        // when the guest process starts looking for it.
-                        if (!reattach) {
-                            sessionStarterState(GuestDesktopStarter.env(activity.filesDir))
+                        // Attach after the layout pass: adding the SurfaceView
+                        // to this container from inside onLayout left it 0x0
+                        // (requestLayout dropped during layout), so no surface
+                        // was ever created and the compositor never started.
+                        container.post {
+                            val reattach = WaylandSession.hasActiveSession()
+                            val cfg = desktopConfig(
+                                filesDir = activity.filesDir,
+                                driverPath = driverPath,
+                                libraryName = libraryName,
+                                outputWidth = outputWidth,
+                                outputHeight = outputHeight,
+                                refreshHz = refreshHz,
+                            )
+                            session.attach(container, 0, cfg, reattach)
+                            // Fresh session only: on re-attach the guest process
+                            // and native compositor survived detach(), so the
+                            // guest must NOT be started a second time. Attach
+                            // first so the Wayland socket exists (or is about to)
+                            // when the guest process starts looking for it.
+                            if (!reattach) {
+                                sessionStarterState(GuestDesktopStarter.env(activity.filesDir))
+                            }
+                            onSessionReadyState(session)
                         }
-                        onSessionReadyState(session)
                     }
                 }
             }
@@ -222,7 +229,7 @@ fun desktopConfig(
     this.libraryName = libraryName
     logDir = File(filesDir, DESKTOP_LOG_DIR_NAME)
     zeroCopy = false
-    scaleMode = WaylandCompositor.SCALE_FIT
+    scaleMode = WaylandCompositor.SCALE_STRETCH
     this.outputWidth = outputWidth
     this.outputHeight = outputHeight
     this.refreshHz = refreshHz

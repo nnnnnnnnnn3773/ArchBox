@@ -100,6 +100,7 @@ public final class WaylandSession {
     private WaylandClipboardSync clipboard;
     private WaylandTextInput textInput;
     private volatile boolean attached;
+    private volatile boolean surfaceStarted;
     private boolean vsyncRunning;
     private volatile boolean pointerLocked;
     private volatile int scaleMode = WaylandCompositor.SCALE_FIT;
@@ -146,6 +147,7 @@ public final class WaylandSession {
     public void attach(FrameLayout root, int index, Config cfg, boolean reattach) {
         if (attached) return;
         attached = true;
+        surfaceStarted = false;
         final boolean fresh = !reattach || !sessionActive;
         sessionActive = true;
         scaleMode = cfg.scaleMode;
@@ -184,32 +186,57 @@ public final class WaylandSession {
         final String driverPath = cfg.driverPath;
         final String libraryName = cfg.libraryName;
         final String nativeLibDir = activity.getApplicationInfo().nativeLibraryDir;
-        view.getHolder().addCallback(new SurfaceHolder.Callback() {
-            private boolean started;
-
+        // Start the native compositor as soon as the SurfaceView has a valid
+        // surface. The SurfaceHolder callback alone proved unreliable when
+        // the host view is mounted after composition (driver was prepared
+        // first): surfaceCreated never arrived and the compositor was never
+        // started (no wayland-0 socket, awaitReady timeout). So also poll
+        // the holder for a few seconds.
+        final Runnable tryStartSurface = new Runnable() {
+            private int tries;
             @Override
-            public void surfaceCreated(SurfaceHolder holder) {
-                if (!attached) return;
-                if (!started && fresh) {
-                    started = true;
-                    int result = WaylandCompositor.nativeStartWithSurface(holder.getSurface(), runtimeDir.getPath(),
-                            driverPath, libraryName, nativeLibDir);
+            public void run() {
+                if (!attached || surfaceStarted) return;
+                tries++;
+                SurfaceHolder holder = view.getHolder();
+                boolean valid = holder != null && holder.getSurface().isValid();
+                if ((tries == 1 || tries == 5 || tries == 20 || tries == 60) && !valid) {
+                    Log.i(TAG, "tryStartSurface#" + tries + ": valid=" + valid
+                            + " attachedWindow=" + view.isAttachedToWindow()
+                            + " w=" + view.getWidth() + " h=" + view.getHeight()
+                            + " vis=" + view.getVisibility() + " parent=" + (view.getParent() != null));
+                }
+                if (holder == null || !valid) return;
+                if (!view.isAttachedToWindow() || view.getWidth() <= 0) return;
+                surfaceStarted = true;
+                if (fresh) {
+                    int result = WaylandCompositor.nativeStartWithSurface(holder.getSurface(),
+                            runtimeDir.getPath(), driverPath, libraryName, nativeLibDir);
+                    Log.i(TAG, "nativeStartWithSurface -> " + result);
                     if (result < 0) {
                         startupFailed = true;
                         stopVsync();
                         return;
                     }
                 } else {
-                    started = true;
                     WaylandCompositor.nativeSetSurface(holder.getSurface());
+                    Log.i(TAG, "compositor surface reattached");
                 }
                 startVsync();
                 main.removeCallbacks(firstFrameTimeout);
                 main.postDelayed(firstFrameTimeout, FIRST_FRAME_TIMEOUT_MS);
             }
+        };
+        view.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {
+                main.post(tryStartSurface);
+            }
 
             @Override
-            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                main.post(tryStartSurface);
+            }
 
             @Override
             public void surfaceDestroyed(SurfaceHolder holder) {
@@ -221,6 +248,19 @@ public final class WaylandSession {
         });
         root.addView(view, index);
         root.addView(cursorView, index + 1);
+        // Make sure the freshly added SurfaceView is laid out (it is added
+        // after the container's first layout): request a layout pass from
+        // the looper, then poll the surface until it is valid.
+        main.post(new Runnable() {
+            @Override public void run() {
+                root.requestLayout();
+                view.requestLayout();
+            }
+        });
+        for (int i = 1; i <= 100 && !surfaceStarted; i++) {
+            main.postDelayed(tryStartSurface, i * 100L);
+        }
+        main.post(tryStartSurface);
 
         clipboard = new WaylandClipboardSync(activity);
         clipboard.start();
@@ -287,6 +327,7 @@ public final class WaylandSession {
     public void detach() {
         if (!attached) return;
         attached = false;
+        surfaceStarted = false;
         stopVsync();
         main.removeCallbacks(firstFrameTimeout);
         WaylandCompositor.clearListeners();

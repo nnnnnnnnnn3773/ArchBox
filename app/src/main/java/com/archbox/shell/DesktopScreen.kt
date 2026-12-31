@@ -1,6 +1,7 @@
 package com.archbox.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,11 +87,20 @@ fun DesktopScreen(
     onDesktopRetryClick: () -> Unit = {},
     desktopLaunchVisible: Boolean = false,
     onDesktopLaunchClick: () -> Unit = {},
-    desktopLoginVisible: Boolean = false,
-    onDesktopLoginClick: () -> Unit = {},
-    onDesktopLoginCancelClick: () -> Unit = {},
+    desktopPendingText: String? = null,
+    gpuDriver: GpuDriver = GpuDriver.Auto,
+    onGpuDriverChange: (GpuDriver) -> Unit = {},
+    installedDriverInfo: List<String> = emptyList(),
+    driverDownloadStatus: String? = null,
+    driverBrowser: DriverBrowserUi = DriverBrowserUi(),
+    onOpenDriverBrowser: () -> Unit = {},
+    onCloseDriverBrowser: () -> Unit = {},
+    onDriverRepoPick: (String) -> Unit = {},
+    onDriverRepoBack: () -> Unit = {},
+    onDriverPick: (com.archbox.desktop.turnip.DriverInfo) -> Unit = {},
     surfaceContent: @Composable () -> Unit = { DesktopPlaceholderContent() },
 ) {
+    var showSettings by remember { mutableStateOf(false) }
     // Full-bleed desktop: no title block, no card window — the guest
     // surface fills the whole destination (toolbar and overlays float
     // over it). `title`/`subtitle` params are kept for source
@@ -101,27 +114,226 @@ fun DesktopScreen(
                         message = desktopErrorMessage,
                         onRetryClick = onDesktopRetryClick,
                     )
-                    desktopLoginVisible -> DesktopLoginContent(
-                        onLoginClick = onDesktopLoginClick,
-                        onCancelClick = onDesktopLoginCancelClick,
-                    )
                     desktopLaunchVisible -> DesktopLaunchContent(
                         onLaunchClick = onDesktopLaunchClick,
+                        onSettingsClick = { showSettings = true },
                     )
-                    !surfaceReady -> DesktopPendingContent()
+                    !surfaceReady -> DesktopPendingContent(desktopPendingText)
                 }
 
-                DesktopGlassToolbar(
-                    onKeyboardClick = onKeyboardClick,
-                    onClipboardClick = onClipboardClick,
-                    onFullscreenClick = onFullscreenClick,
-                    onKillClick = onKillClick,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(16.dp),
-                    enabled = surfaceReady && desktopErrorMessage == null && !desktopLaunchVisible && !desktopLoginVisible,
-                )
+                if (showSettings && !driverBrowser.visible) {
+                    DesktopSettingsDialog(
+                        gpuDriver = gpuDriver,
+                        onGpuDriverChange = onGpuDriverChange,
+                        installedDriverInfo = installedDriverInfo,
+                        driverDownloadStatus = driverDownloadStatus,
+                        onDownloadDriverClick = onOpenDriverBrowser,
+                        onDismiss = { showSettings = false },
+                    )
+                }
+                if (driverBrowser.visible) {
+                    DriverBrowserDialog(
+                        state = driverBrowser,
+                        onRepoPick = onDriverRepoPick,
+                        onBack = onDriverRepoBack,
+                        onDriverPick = onDriverPick,
+                        onDismiss = onCloseDriverBrowser,
+                    )
+                }
     }
+}
+
+/** Driver browser (CronyX DriverResolver flow): repository list -> its zip drivers -> download. */
+@Composable
+private fun DriverBrowserDialog(
+    state: DriverBrowserUi,
+    onRepoPick: (String) -> Unit,
+    onBack: () -> Unit,
+    onDriverPick: (com.archbox.desktop.turnip.DriverInfo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = if (state.selectedRepo == null) {
+                    stringResource(R.string.shell_desktop_drivers_repo_title)
+                } else {
+                    state.selectedRepo ?: ""
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (state.selectedRepo == null) {
+                    state.repos.forEach { repo ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !state.busy) { onRepoPick(repo.id) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = repo.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                } else {
+                    if (state.busy && state.drivers.isEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Загрузка списка…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    state.drivers.forEach { drv ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !state.busy) { onDriverPick(drv) }
+                                .padding(vertical = 8.dp),
+                        ) {
+                            Column {
+                                Text(
+                                    text = drv.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${drv.version} · ${(drv.size / 1048576.0).let { String.format("%.1f", it) }} MB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                state.status?.let { status ->
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (state.selectedRepo != null) {
+                androidx.compose.material3.TextButton(onClick = onBack, enabled = !state.busy) {
+                    Text(stringResource(R.string.shell_desktop_drivers_back))
+                }
+            }
+            androidx.compose.material3.TextButton(onClick = onDismiss, enabled = !state.busy) {
+                Text(stringResource(R.string.shell_desktop_settings_close))
+            }
+        },
+    )
+}
+
+/** Idle-state system settings: GPU driver used by the embedded Wayland compositor. */
+@Composable
+private fun DesktopSettingsDialog(
+    gpuDriver: GpuDriver,
+    onGpuDriverChange: (GpuDriver) -> Unit,
+    installedDriverInfo: List<String>,
+    driverDownloadStatus: String?,
+    onDownloadDriverClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.shell_desktop_settings_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = stringResource(R.string.shell_desktop_settings_gpu_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                listOf(
+                    GpuDriver.Auto to R.string.shell_desktop_settings_gpu_auto,
+                    GpuDriver.Turnip to R.string.shell_desktop_settings_gpu_turnip,
+                    GpuDriver.Software to R.string.shell_desktop_settings_gpu_software,
+                ).forEach { (driver, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onGpuDriverChange(driver) }
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = gpuDriver == driver,
+                            onClick = { onGpuDriverChange(driver) },
+                        )
+                        Text(
+                            text = stringResource(label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = stringResource(R.string.shell_desktop_settings_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.shell_desktop_drivers_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (installedDriverInfo.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.shell_desktop_drivers_none),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    installedDriverInfo.forEach { line ->
+                        Text(
+                            text = "• $line",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                driverDownloadStatus?.let { status ->
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(modifier = Modifier.size(8.dp))
+                GlassButton(
+                    text = stringResource(R.string.shell_desktop_drivers_download),
+                    onClick = onDownloadDriverClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.shell_desktop_settings_close))
+            }
+        },
+    )
 }
 
 /**
@@ -184,7 +396,7 @@ fun DesktopGlassToolbar(
 
 /** First-frame pending state, drawn over the (already composed) surface. */
 @Composable
-private fun DesktopPendingContent(modifier: Modifier = Modifier) {
+private fun DesktopPendingContent(pendingText: String? = null, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -196,7 +408,7 @@ private fun DesktopPendingContent(modifier: Modifier = Modifier) {
         CircularProgressIndicator()
         Spacer(modifier = Modifier.size(12.dp))
         Text(
-            text = stringResource(R.string.shell_state_desktop_starting),
+            text = pendingText ?: stringResource(R.string.shell_state_desktop_starting),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -250,6 +462,7 @@ private fun DesktopErrorContent(
 @Composable
 private fun DesktopLaunchContent(
     onLaunchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -284,6 +497,12 @@ private fun DesktopLaunchContent(
             onClick = onLaunchClick,
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Filled.PlayArrow,
+        )
+        Spacer(modifier = Modifier.size(10.dp))
+        GlassButton(
+            text = stringResource(R.string.shell_desktop_settings_button),
+            onClick = onSettingsClick,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

@@ -528,6 +528,15 @@ int arch_guest_translate_path(const char *guest_abs,
         if (rc != ARCH_PT_OK) {
             return rc;
         }
+    } else if (root_len > 0 && pt_is_under(out, len, "/dev/shm")) {
+        /* POSIX shm (glibc shm_open -> /dev/shm/...) must land in the
+         * guest's own /dev/shm inside the rootfs. The generic /dev
+         * passthrough below sends it to the Android /dev/shm, which does
+         * not exist (wlroots: "Failed to allocate shm file for keymap"). */
+        rc = pt_insert_at(out, cap, &len, 0, cfg->rootfs, root_part);
+        if (rc != ARCH_PT_OK) {
+            return rc;
+        }
     } else if (pt_is_under(out, len, "/proc") ||
                pt_is_under(out, len, "/sys")) {
         /* PRIMARY /proc,/sys mapping: host passthrough. Exists on

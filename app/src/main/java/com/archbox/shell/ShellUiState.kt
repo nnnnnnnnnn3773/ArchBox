@@ -35,6 +35,19 @@ enum class LinuxDestination {
  *
  * `rootfsSizeBytes == null` means "installed, size unknown" (or unknown yet).
  */
+/** One driver repository in the in-app driver browser (CronyX DriverResolver list). */
+data class DriverRepoItem(val id: String, val title: String)
+
+/** State of the in-app Turnip driver browser: repositories -> their zip assets -> download. */
+data class DriverBrowserUi(
+    val visible: Boolean = false,
+    val repos: List<DriverRepoItem> = emptyList(),
+    val selectedRepo: String? = null,
+    val drivers: List<com.archbox.desktop.turnip.DriverInfo> = emptyList(),
+    val busy: Boolean = false,
+    val status: String? = null,
+)
+
 /** One named guest component and whether its binary exists in the rootfs. */
 data class ComponentStatus(
     val name: String,
