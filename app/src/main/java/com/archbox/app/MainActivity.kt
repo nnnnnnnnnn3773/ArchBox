@@ -30,6 +30,7 @@ import com.archbox.locale.AppLocale
 import com.archbox.session.GuestEnv
 import com.archbox.session.adapter.GuestExecException
 import com.archbox.session.adapter.NativeGuestLauncher
+import com.archbox.shell.ShellTab
 import com.archbox.shell.TerminalPlaceholderContent
 import com.archbox.shell.theme.ArchBoxTheme
 import com.archbox.terminal.GuestArgvBuilder
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private val desktopRunningState = mutableStateOf(false)
     private val desktopStartingState = mutableStateOf(false)
     private val desktopErrorState = mutableStateOf<String?>(null)
+    private val selectedTabState = mutableStateOf(ShellTab.Start)
     @Volatile
     private var pendingDesktopEnv: Map<String, String>? = null
     @Volatile
@@ -132,10 +134,39 @@ class MainActivity : ComponentActivity() {
                         if (!activity.desktopRunningState.value) break
                         if (!activity.isGuestDesktopAlive()) {
                             activity.desktopRunningState.value = false
-                            activity.desktopErrorState.value =
+                            val status = withContext(Dispatchers.IO) {
+                                activity.reapGuestDesktop()
+                            }
+                            activity.desktopErrorState.value = if (status >= 0) {
+                                activity.getString(R.string.shell_state_desktop_exited_code, status)
+                            } else {
                                 activity.getString(R.string.shell_state_desktop_exited)
+                            }
                             break
                         }
+                    }
+                }
+
+                // Fullscreen desktop: while the guest desktop runs on the
+                // Desktop tab, hide the system bars (ArchBoxApp hides the
+                // app nav pill in the same state). Leaving the tab or
+                // stopping the desktop brings the bars back.
+                LaunchedEffect(
+                    activity.desktopRunningState.value,
+                    activity.selectedTabState.value,
+                ) {
+                    val immersive = activity.desktopRunningState.value &&
+                        activity.selectedTabState.value == ShellTab.Desktop
+                    val controller = WindowCompat.getInsetsController(
+                        activity.window,
+                        activity.window.decorView,
+                    )
+                    if (immersive) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
                     }
                 }
 
@@ -190,6 +221,7 @@ class MainActivity : ComponentActivity() {
                         activity.desktopErrorState.value == null,
                     onDesktopLaunchClick = { activity.launchGuestDesktop() },
                     onDesktopRetryClick = { activity.launchGuestDesktop() },
+                    onTabSelected = { activity.selectedTabState.value = it },
                 )
             }
         }
@@ -239,10 +271,14 @@ class MainActivity : ComponentActivity() {
                 val launcher = existingLauncher ?: NativeGuestLauncher(
                     rootfs = rootfsDir,
                     onStdout = { pid, chunk ->
-                        Log.d(TAG, "guest[$pid] stdout: ${chunk.toString(Charsets.UTF_8).trimEnd()}")
+                        val text = chunk.toString(Charsets.UTF_8)
+                        Log.d(TAG, "guest[$pid] stdout: ${text.trimEnd()}")
+                        appendGuestDesktopLog("[$pid] stdout: $text")
                     },
                     onStderr = { pid, chunk ->
-                        Log.w(TAG, "guest[$pid] stderr: ${chunk.toString(Charsets.UTF_8).trimEnd()}")
+                        val text = chunk.toString(Charsets.UTF_8)
+                        Log.w(TAG, "guest[$pid] stderr: ${text.trimEnd()}")
+                        appendGuestDesktopLog("[$pid] stderr: $text")
                     },
                     closeStdinOnExec = true,
                     logger = { message -> Log.w(TAG, message) },
@@ -262,6 +298,7 @@ class MainActivity : ComponentActivity() {
                 desktopPid.set(pid)
                 desktopRunningState.value = true
                 desktopErrorState.value = null
+                appendGuestDesktopLog("\n=== guest desktop start pid=$pid ===\n")
                 Log.i(TAG, "guest desktop started pid=$pid rootfs=${rootfsDir.absolutePath}")
             } catch (e: CancellationException) {
                 throw e
@@ -289,6 +326,29 @@ class MainActivity : ComponentActivity() {
             launcher.isAlive(pid)
         } catch (t: Throwable) {
             false
+        }
+    }
+
+    private val desktopLogLock = Any()
+
+    /** Append helper: guest desktop stdout/stderr also lands in a file (logcat is unreliable on some ROMs). */
+    private fun appendGuestDesktopLog(text: String) {
+        synchronized(desktopLogLock) {
+            runCatching {
+                File(filesDir, "guest-desktop.log").appendText(text)
+            }
+        }
+    }
+
+    /** Reaps the guest desktop child and returns its decoded exit status, or -1 when unavailable. */
+    private fun reapGuestDesktop(): Int {
+        val pid = desktopPid.get()
+        if (pid <= 0) return -1
+        desktopPid.set(NO_PID)
+        return try {
+            ManualLoader.waitGuest(pid.toLong())
+        } catch (t: Throwable) {
+            -1
         }
     }
 

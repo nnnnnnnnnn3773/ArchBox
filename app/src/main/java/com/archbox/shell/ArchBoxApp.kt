@@ -123,6 +123,10 @@ fun ArchBoxApp(
         modifier = modifier,
         containerColor = Color.Transparent,
         bottomBar = {
+            // Fullscreen desktop: while the guest desktop runs on the
+            // Desktop tab the surface takes the whole screen; hide the
+            // app nav pill (the host activity hides system bars too).
+            if (!(selectedTab == ShellTab.Desktop && desktopSurfaceReady)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -136,6 +140,7 @@ fun ArchBoxApp(
                         ShellTab.values().getOrNull(index)?.let { selectTab(it) }
                     },
                 )
+            }
             }
         },
     ) { innerPadding ->
