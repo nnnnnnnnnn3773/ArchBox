@@ -244,6 +244,10 @@
     <string name="shell_state_desktop_retry_button">Повторить</string>
     <string name="shell_state_desktop_exited">Гостевой десктоп завершился неожиданно. Подробности в logcat.</string>
     <string name="shell_state_desktop_exited_code">Гостевой десктоп завершился (код %1$d). Подробности в файле guest-desktop.log.</string>
+    <string name="shell_desktop_login_title">Вход в Arch Linux</string>
+    <string name="shell_desktop_login_password_label">Пароль</string>
+    <string name="shell_desktop_login_button">Войти</string>
+    <string name="shell_desktop_login_cancel">Отмена</string>
     <string name="shell_start_components_title">Установленные компоненты</string>
     <string name="shell_start_package_count_format">Установлено пакетов: %1$d</string>
     <string name="shell_installer_extract_stats_format">Файлов: %1$d • Распаковано: %2$s</string>

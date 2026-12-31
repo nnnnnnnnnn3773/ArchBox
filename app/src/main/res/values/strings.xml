@@ -244,6 +244,10 @@
     <string name="shell_state_desktop_retry_button">Retry</string>
     <string name="shell_state_desktop_exited">Guest desktop exited unexpectedly. Check logcat for details.</string>
     <string name="shell_state_desktop_exited_code">Guest desktop exited (code %1$d). Details in the guest-desktop.log file.</string>
+    <string name="shell_desktop_login_title">Sign in to Arch Linux</string>
+    <string name="shell_desktop_login_password_label">Password</string>
+    <string name="shell_desktop_login_button">Sign in</string>
+    <string name="shell_desktop_login_cancel">Cancel</string>
     <string name="shell_start_components_title">Installed components</string>
     <string name="shell_start_package_count_format">Installed packages: %1$d</string>
     <string name="shell_installer_extract_stats_format">%1$d files • %2$s</string>

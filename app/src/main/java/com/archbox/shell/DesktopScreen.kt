@@ -1,6 +1,7 @@
 package com.archbox.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Keyboard
@@ -25,12 +28,19 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.archbox.app.R
@@ -73,6 +83,9 @@ fun DesktopScreen(
     onDesktopRetryClick: () -> Unit = {},
     desktopLaunchVisible: Boolean = false,
     onDesktopLaunchClick: () -> Unit = {},
+    desktopLoginVisible: Boolean = false,
+    onDesktopLoginClick: () -> Unit = {},
+    onDesktopLoginCancelClick: () -> Unit = {},
     surfaceContent: @Composable () -> Unit = { DesktopPlaceholderContent() },
 ) {
     // Full-bleed desktop: no title block, no card window — the guest
@@ -88,6 +101,10 @@ fun DesktopScreen(
                         message = desktopErrorMessage,
                         onRetryClick = onDesktopRetryClick,
                     )
+                    desktopLoginVisible -> DesktopLoginContent(
+                        onLoginClick = onDesktopLoginClick,
+                        onCancelClick = onDesktopLoginCancelClick,
+                    )
                     desktopLaunchVisible -> DesktopLaunchContent(
                         onLaunchClick = onDesktopLaunchClick,
                     )
@@ -102,7 +119,7 @@ fun DesktopScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(16.dp),
-                    enabled = surfaceReady && desktopErrorMessage == null && !desktopLaunchVisible,
+                    enabled = surfaceReady && desktopErrorMessage == null && !desktopLaunchVisible && !desktopLoginVisible,
                 )
     }
 }
@@ -267,6 +284,66 @@ private fun DesktopLaunchContent(
             onClick = onLaunchClick,
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Filled.PlayArrow,
+        )
+    }
+}
+
+/** Login gate shown after the guest compositor starts, before the desktop is revealed. */
+@Composable
+private fun DesktopLoginContent(
+    onLoginClick: () -> Unit,
+    onCancelClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var password by remember { mutableStateOf("") }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.AccountCircle,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(64.dp),
+        )
+        Spacer(modifier = Modifier.size(12.dp))
+        Text(
+            text = "archbox",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(
+            text = stringResource(R.string.shell_desktop_login_title),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.size(16.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text(stringResource(R.string.shell_desktop_login_password_label)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.size(16.dp))
+        GlassButton(
+            text = stringResource(R.string.shell_desktop_login_button),
+            onClick = onLoginClick,
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Filled.Login,
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        GlassButton(
+            text = stringResource(R.string.shell_desktop_login_cancel),
+            onClick = onCancelClick,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private val desktopRunningState = mutableStateOf(false)
     private val desktopStartingState = mutableStateOf(false)
     private val desktopErrorState = mutableStateOf<String?>(null)
+    private val desktopLoginRequiredState = mutableStateOf(false)
     private val selectedTabState = mutableStateOf(ShellTab.Start)
     @Volatile
     private var pendingDesktopEnv: Map<String, String>? = null
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
                         if (!activity.desktopRunningState.value) break
                         if (!activity.isGuestDesktopAlive()) {
                             activity.desktopRunningState.value = false
+                            activity.desktopLoginRequiredState.value = false
                             val status = withContext(Dispatchers.IO) {
                                 activity.reapGuestDesktop()
                             }
@@ -214,13 +216,20 @@ class MainActivity : ComponentActivity() {
                     onDesktopClipboardClick = { activity.refreshDesktopClipboard() },
                     onDesktopFullscreenClick = { activity.toggleDesktopFullscreen() },
                     onDesktopKillClick = { activity.killGuestDesktop() },
-                    desktopSurfaceReady = activity.desktopRunningState.value,
+                    desktopSurfaceReady = activity.desktopRunningState.value &&
+                        !activity.desktopLoginRequiredState.value,
                     desktopErrorMessage = activity.desktopErrorState.value,
                     desktopLaunchVisible = !activity.desktopRunningState.value &&
                         !activity.desktopStartingState.value &&
                         activity.desktopErrorState.value == null,
                     onDesktopLaunchClick = { activity.launchGuestDesktop() },
                     onDesktopRetryClick = { activity.launchGuestDesktop() },
+                    desktopLoginVisible = activity.desktopLoginRequiredState.value,
+                    onDesktopLoginClick = { activity.desktopLoginRequiredState.value = false },
+                    onDesktopLoginCancelClick = {
+                        activity.desktopLoginRequiredState.value = false
+                        activity.killGuestDesktop()
+                    },
                     onTabSelected = { activity.selectedTabState.value = it },
                 )
             }
@@ -298,7 +307,12 @@ class MainActivity : ComponentActivity() {
                 desktopPid.set(pid)
                 desktopRunningState.value = true
                 desktopErrorState.value = null
+                desktopLoginRequiredState.value = true
                 appendGuestDesktopLog("\n=== guest desktop start pid=$pid ===\n")
+                appendGuestDesktopLog(
+                    "env: " + mergedEnv.entries.sortedBy { it.key }
+                        .joinToString(" ") { "${it.key}=${it.value}" } + "\n",
+                )
                 Log.i(TAG, "guest desktop started pid=$pid rootfs=${rootfsDir.absolutePath}")
             } catch (e: CancellationException) {
                 throw e
@@ -407,6 +421,7 @@ class MainActivity : ComponentActivity() {
         if (rc == 0) {
             desktopPid.set(NO_PID)
             desktopRunningState.value = false
+            desktopLoginRequiredState.value = false
             Log.i(TAG, "sent SIGTERM to guest desktop pid=$pid")
         } else {
             Log.e(TAG, "killGuest(pid=$pid) failed rc=$rc errno=${runCatching { ManualLoader.lastError() }.getOrDefault(-1)}")

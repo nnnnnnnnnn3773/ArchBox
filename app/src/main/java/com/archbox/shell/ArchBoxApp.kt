@@ -94,6 +94,9 @@ fun ArchBoxApp(
     desktopLaunchVisible: Boolean = false,
     onDesktopLaunchClick: () -> Unit = {},
     onDesktopRetryClick: () -> Unit = {},
+    desktopLoginVisible: Boolean = false,
+    onDesktopLoginClick: () -> Unit = {},
+    onDesktopLoginCancelClick: () -> Unit = {},
     onLicensesClick: () -> Unit = {},
     onThirdPartyNoticesClick: () -> Unit = {},
     terminalContent: @Composable () -> Unit = { TerminalPlaceholderContent() },
@@ -198,6 +201,9 @@ fun ArchBoxApp(
                         onDesktopRetryClick = onDesktopRetryClick,
                         desktopLaunchVisible = desktopLaunchVisible,
                         onDesktopLaunchClick = onDesktopLaunchClick,
+                        desktopLoginVisible = desktopLoginVisible,
+                        onDesktopLoginClick = onDesktopLoginClick,
+                        onDesktopLoginCancelClick = onDesktopLoginCancelClick,
                         surfaceContent = desktopSurfaceContent,
                     )
                     ShellTab.Settings -> SettingsScreen(
