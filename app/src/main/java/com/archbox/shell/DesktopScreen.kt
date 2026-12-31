@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +72,8 @@ fun DesktopScreen(
     surfaceReady: Boolean = true,
     desktopErrorMessage: String? = null,
     onDesktopRetryClick: () -> Unit = {},
+    desktopLaunchVisible: Boolean = false,
+    onDesktopLaunchClick: () -> Unit = {},
     surfaceContent: @Composable () -> Unit = { DesktopPlaceholderContent() },
 ) {
     // Keep the String defaults for API compatibility; localize the known
@@ -116,6 +119,9 @@ fun DesktopScreen(
                         message = desktopErrorMessage,
                         onRetryClick = onDesktopRetryClick,
                     )
+                    desktopLaunchVisible -> DesktopLaunchContent(
+                        onLaunchClick = onDesktopLaunchClick,
+                    )
                     !surfaceReady -> DesktopPendingContent()
                 }
 
@@ -127,7 +133,7 @@ fun DesktopScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(16.dp),
-                    enabled = surfaceReady && desktopErrorMessage == null,
+                    enabled = surfaceReady && desktopErrorMessage == null && !desktopLaunchVisible,
                 )
             }
         }
@@ -248,6 +254,48 @@ private fun DesktopErrorContent(
             onClick = onRetryClick,
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Filled.Refresh,
+        )
+    }
+}
+
+/** Idle state: guest desktop not started yet; the Launch button starts it. */
+@Composable
+private fun DesktopLaunchContent(
+    onLaunchClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.75f))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(40.dp),
+        )
+        Spacer(modifier = Modifier.size(12.dp))
+        Text(
+            text = stringResource(R.string.shell_desktop_launch_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(
+            text = stringResource(R.string.shell_desktop_launch_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.size(16.dp))
+        GlassButton(
+            text = stringResource(R.string.shell_desktop_launch_button),
+            onClick = onLaunchClick,
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Filled.PlayArrow,
         )
     }
 }

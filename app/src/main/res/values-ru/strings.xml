@@ -72,6 +72,9 @@
     <string name="shell_desktop_toolbar_kill">Завершить</string>
     <string name="shell_desktop_placeholder_title">Здесь появится экран рабочего стола</string>
     <string name="shell_desktop_placeholder_body">Модуль рабочего стола заполняет эту область через специальный слот.</string>
+    <string name="shell_desktop_launch_button">Запустить систему</string>
+    <string name="shell_desktop_launch_title">Десктоп Linux не запущен</string>
+    <string name="shell_desktop_launch_body">Запустить гостевую графическую систему на встроенном Wayland-хосте.</string>
     <string name="shell_settings_title">Настройки</string>
     <string name="shell_settings_edition_title">Редакция</string>
     <string name="shell_settings_edition_full">Полная</string>
@@ -237,6 +240,8 @@
     <string name="shell_state_desktop_starting">Запуск рабочего стола…</string>
     <string name="shell_state_desktop_failed_title">Не удалось запустить рабочий стол</string>
     <string name="shell_state_desktop_retry_button">Повторить</string>
+    <string name="shell_state_desktop_no_rootfs">Система ещё не установлена — сначала установите её на вкладке «Старт».</string>
+    <string name="shell_state_desktop_exec_failed">Не удалось запустить гостевой десктоп. Подробности в logcat.</string>
     <string name="shell_state_terminal_exited">Сессия завершена (код %1$d)</string>
     <string name="shell_state_terminal_restart_button">Перезапустить сессию</string>
     <string name="shell_state_start_storage_explainer">Нужно свободное место на устройстве для rootfs Linux. После первой загрузки он остаётся на этом устройстве — для работы подключение не требуется.</string>

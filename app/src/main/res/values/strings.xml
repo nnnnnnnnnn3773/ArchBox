@@ -73,6 +73,9 @@
     <string name="shell_desktop_toolbar_kill">Kill</string>
     <string name="shell_desktop_placeholder_title">Desktop surface will appear here</string>
     <string name="shell_desktop_placeholder_body">The desktop module fills this surface via the slot.</string>
+    <string name="shell_desktop_launch_button">Launch system</string>
+    <string name="shell_desktop_launch_title">Linux desktop is not running</string>
+    <string name="shell_desktop_launch_body">Start the guest desktop on the built-in Wayland host.</string>
     <string name="shell_settings_title">Settings</string>
     <string name="shell_settings_edition_title">Edition</string>
     <string name="shell_settings_edition_full">Full</string>
@@ -237,6 +240,8 @@
     <string name="shell_state_desktop_starting">Starting desktop…</string>
     <string name="shell_state_desktop_failed_title">Desktop failed to start</string>
     <string name="shell_state_desktop_retry_button">Retry</string>
+    <string name="shell_state_desktop_no_rootfs">No installed system yet — install it on the Start tab first.</string>
+    <string name="shell_state_desktop_exec_failed">Guest desktop failed to start. Check logcat for details.</string>
     <string name="shell_state_terminal_exited">Session ended (code %1$d)</string>
     <string name="shell_state_terminal_restart_button">Restart session</string>
     <string name="shell_state_start_storage_explainer">Needs free space on this device for the Linux rootfs. After the first download it stays on this device — no connection is needed to run it.</string>

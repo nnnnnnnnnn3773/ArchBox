@@ -88,6 +88,11 @@ fun ArchBoxApp(
     onDesktopClipboardClick: () -> Unit = {},
     onDesktopFullscreenClick: () -> Unit = {},
     onDesktopKillClick: () -> Unit = {},
+    desktopSurfaceReady: Boolean = true,
+    desktopErrorMessage: String? = null,
+    desktopLaunchVisible: Boolean = false,
+    onDesktopLaunchClick: () -> Unit = {},
+    onDesktopRetryClick: () -> Unit = {},
     onLicensesClick: () -> Unit = {},
     onThirdPartyNoticesClick: () -> Unit = {},
     terminalContent: @Composable () -> Unit = { TerminalPlaceholderContent() },
@@ -179,6 +184,11 @@ fun ArchBoxApp(
                         onClipboardClick = onDesktopClipboardClick,
                         onFullscreenClick = onDesktopFullscreenClick,
                         onKillClick = onDesktopKillClick,
+                        surfaceReady = desktopSurfaceReady,
+                        desktopErrorMessage = desktopErrorMessage,
+                        onDesktopRetryClick = onDesktopRetryClick,
+                        desktopLaunchVisible = desktopLaunchVisible,
+                        onDesktopLaunchClick = onDesktopLaunchClick,
                         surfaceContent = desktopSurfaceContent,
                     )
                     ShellTab.Settings -> SettingsScreen(

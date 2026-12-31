@@ -76,6 +76,15 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var desktopFullscreen: Boolean = false
 
+    // --- Desktop launch UI state (explicit Launch button, not auto-start) ---
+    private val desktopRunningState = mutableStateOf(false)
+    private val desktopStartingState = mutableStateOf(false)
+    private val desktopErrorState = mutableStateOf<String?>(null)
+    @Volatile
+    private var pendingDesktopEnv: Map<String, String>? = null
+    @Volatile
+    private var desktopStarterCalled = false
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.applyToContext(newBase))
     }
@@ -130,7 +139,13 @@ class MainActivity : ComponentActivity() {
                     desktopSurfaceContent = {
                         DesktopHost(
                             activity = activity,
-                            sessionStarter = { env -> activity.startGuestDesktop(env) },
+                            // Manual launch: remember the fresh-attach env;
+                            // the guest starts from the Launch button (or
+                            // Retry), not automatically on tab open.
+                            sessionStarter = { env ->
+                                activity.pendingDesktopEnv = env
+                                activity.desktopStarterCalled = true
+                            },
                             autoRegisterKeyboard = false,
                             onSessionReady = { session -> activity.desktopSession = session },
                         )
@@ -139,6 +154,13 @@ class MainActivity : ComponentActivity() {
                     onDesktopClipboardClick = { activity.refreshDesktopClipboard() },
                     onDesktopFullscreenClick = { activity.toggleDesktopFullscreen() },
                     onDesktopKillClick = { activity.killGuestDesktop() },
+                    desktopSurfaceReady = activity.desktopRunningState.value,
+                    desktopErrorMessage = activity.desktopErrorState.value,
+                    desktopLaunchVisible = !activity.desktopRunningState.value &&
+                        !activity.desktopStartingState.value &&
+                        activity.desktopErrorState.value == null,
+                    onDesktopLaunchClick = { activity.launchGuestDesktop() },
+                    onDesktopRetryClick = { activity.launchGuestDesktop() },
                 )
             }
         }
@@ -168,18 +190,21 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "guest desktop start already in flight; ignoring duplicate starter call")
             return
         }
+        desktopStartingState.value = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val currentPid = desktopPid.get()
                 val existingLauncher = desktopLauncher
                 if (currentPid > 0 && existingLauncher != null && existingLauncher.isAlive(currentPid)) {
                     Log.i(TAG, "guest desktop already running pid=$currentPid; not starting a second one")
+                    desktopRunningState.value = true
                     return@launch
                 }
                 val archrootDir = File(filesDir, RootfsInstaller.ROOTFS_DIR_NAME)
                 val rootfsDir = RootfsDetector.detect(archrootDir, includeSize = false).rootfsDir
                 if (rootfsDir == null) {
                     Log.w(TAG, "guest desktop not started: no usable rootfs under $archrootDir")
+                    desktopErrorState.value = getString(R.string.shell_state_desktop_no_rootfs)
                     return@launch
                 }
                 val launcher = existingLauncher ?: NativeGuestLauncher(
@@ -206,17 +231,35 @@ class MainActivity : ComponentActivity() {
                     cwd = null,
                 )
                 desktopPid.set(pid)
+                desktopRunningState.value = true
+                desktopErrorState.value = null
                 Log.i(TAG, "guest desktop started pid=$pid rootfs=${rootfsDir.absolutePath}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GuestExecException) {
                 Log.e(TAG, "guest desktop exec failed: ${e.message}", e)
+                desktopErrorState.value = getString(R.string.shell_state_desktop_exec_failed)
             } catch (t: Throwable) {
                 Log.e(TAG, "guest desktop start failed: ${t.message}", t)
+                desktopErrorState.value = getString(R.string.shell_state_desktop_exec_failed)
             } finally {
+                desktopStartingState.value = false
                 desktopStartInFlight.set(false)
             }
         }
+    }
+
+    private fun launchGuestDesktop() {
+        // Reattach after activity recreation (rotation): the host session
+        // and the guest from the previous instance are still alive, but
+        // this instance never got the fresh-attach starter call. Treat as
+        // already running instead of exec'ing a second guest compositor.
+        if (!desktopStarterCalled && WaylandSession.hasActiveSession()) {
+            desktopRunningState.value = true
+            return
+        }
+        desktopErrorState.value = null
+        startGuestDesktop(pendingDesktopEnv ?: GuestDesktopStarter.env(filesDir))
     }
 
     private fun toggleDesktopKeyboard() {
@@ -264,6 +307,7 @@ class MainActivity : ComponentActivity() {
         }
         if (rc == 0) {
             desktopPid.set(NO_PID)
+            desktopRunningState.value = false
             Log.i(TAG, "sent SIGTERM to guest desktop pid=$pid")
         } else {
             Log.e(TAG, "killGuest(pid=$pid) failed rc=$rc errno=${runCatching { ManualLoader.lastError() }.getOrDefault(-1)}")
