@@ -18,7 +18,8 @@ import java.io.File
 
 /**
  * Pins the default Arch Linux ARM aarch64 rootfs download to the exact
- * proot-distro v4.34.2 asset documented in
+ * ArchBox-built lite asset (ArchBox-rootfs release
+ * `rootfs-202612310749-lite-arm24`) documented in
  * `modules/m1-rootfs-pin/PINNED_ROOTFS.md`.
  *
  * These expected values are intentionally hardcoded here (not derived from
@@ -32,15 +33,15 @@ import java.io.File
 class InstallerPinTest {
 
     @Test
-    fun defaultUrlIsThePinnedV4342Asset() {
+    fun defaultUrlIsThePinnedArchBoxAsset() {
         assertTrue(
             DEFAULT_ROOTFS_URL.startsWith(PINNED_URL_PREFIX),
             "DEFAULT_ROOTFS_URL must start with $PINNED_URL_PREFIX but was $DEFAULT_ROOTFS_URL",
         )
         assertEquals(EXPECTED_URL, DEFAULT_ROOTFS_URL)
         assertTrue(
-            DEFAULT_ROOTFS_URL.endsWith("archlinux-aarch64-pd-v4.34.2.tar.xz"),
-            "DEFAULT_ROOTFS_URL must name the v4.34.2 aarch64 asset: $DEFAULT_ROOTFS_URL",
+            DEFAULT_ROOTFS_URL.endsWith("rootfs-lite.tar.xz"),
+            "DEFAULT_ROOTFS_URL must name the ArchBox lite aarch64 asset: $DEFAULT_ROOTFS_URL",
         )
         // A moving "latest" URL would silently invalidate the pinned hash.
         assertFalse(
@@ -62,7 +63,7 @@ class InstallerPinTest {
 
     @Test
     fun pinnedSizeMatchesExpectedValue() {
-        assertEquals(163_892_644L, PINNED_ROOTFS_SIZE_BYTES)
+        assertEquals(273_283_896L, PINNED_ROOTFS_SIZE_BYTES)
         assertEquals(EXPECTED_SIZE_BYTES, PINNED_ROOTFS_SIZE_BYTES)
         assertTrue(PINNED_ROOTFS_SIZE_BYTES > 0L)
     }
@@ -83,9 +84,9 @@ class InstallerPinTest {
         )
 
         assertEquals(PINNED_ROOTFS_SIZE_BYTES, config.expectedSizeBytes)
-        assertEquals(163_892_644L, config.expectedSizeBytes)
+        assertEquals(273_283_896L, config.expectedSizeBytes)
 
-        // proot-distro tarballs wrap everything under archlinux-aarch64/.
+        // ArchBox tarballs wrap everything under rootfs-lite/.
         assertTrue(config.stripFirstComponent, "InstallerConfig.stripFirstComponent must default to true")
     }
 
@@ -131,16 +132,16 @@ class InstallerPinTest {
 
     companion object {
         private const val PINNED_URL_PREFIX: String =
-            "https://github.com/termux/proot-distro/releases/download/v4.34.2/"
+            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/"
 
         private const val EXPECTED_URL: String =
-            "https://github.com/termux/proot-distro/releases/download/v4.34.2/archlinux-aarch64-pd-v4.34.2.tar.xz"
+            "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz"
 
         /** Verbatim from the "Primary pin" table in modules/m1-rootfs-pin/PINNED_ROOTFS.md. */
         private const val EXPECTED_SHA256_HEX: String =
-            "dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81"
+            "2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7"
 
-        private const val EXPECTED_SIZE_BYTES: Long = 163_892_644L
+        private const val EXPECTED_SIZE_BYTES: Long = 273_283_896L
 
         private val SHA256_LOWERCASE_HEX_REGEX = Regex("[0-9a-f]{64}")
     }

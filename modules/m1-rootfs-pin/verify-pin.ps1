@@ -12,7 +12,7 @@
   the defaults here, PINNED_ROOTFS.md and RootfsInstaller.kt together.
 
   Prints PASS and exits 0 on match; prints FAIL and exits 1 on any mismatch
-  or download error. The asset is 163,892,644 bytes; do not run this against
+  or download error. The asset is 273,283,896 bytes; do not run this against
   an asset over ~400 MB without intending a large download.
 
 .EXAMPLE
@@ -20,13 +20,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Url = 'https://github.com/termux/proot-distro/releases/download/v4.34.2/archlinux-aarch64-pd-v4.34.2.tar.xz',
-    [string]$ExpectedSha256 = 'dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81',
-    [long]$ExpectedSize = 163892644,
+    [string]$Url = 'https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz',
+    [string]$ExpectedSha256 = '2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7',
+    [long]$ExpectedSize = 273283896,
     # Empty = <script dir>\dl, resolved after the param block ($PSScriptRoot
     # is not populated inside a param default value).
     [string]$OutDir = '',
-    [string]$FileName = 'archlinux-aarch64-pd-v4.34.2.tar.xz'
+    [string]$FileName = 'rootfs-lite.tar.xz'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -21,21 +21,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Pinned proot-distro Arch Linux ARM aarch64 bootstrap (v4.34.2, the last
- * asset-bearing proot-distro release; v4.35+ and v5.x publish no tarballs).
- * Verified live 2026-12-30 (download + Get-FileHash match, see
- * modules/m1-rootfs-pin/PINNED_ROOTFS.md). The hash source is GitHub's
- * release-asset digest for this exact asset; never pin a moving "latest" URL.
+ * Pinned ArchBox-built Arch Linux ARM aarch64 rootfs (lite edition,
+ * release `rootfs-202612310749-lite-arm24` of the ArchBox-rootfs repo,
+ * built by GitHub Actions on a native ARM runner via pacstrap).
+ * Verified 2026-12-31: GitHub release-asset digest and the release's
+ * CI-generated SHA256SUMS.txt agree; size cross-checked against a live
+ * HEAD Content-Length (see modules/m1-rootfs-pin/PINNED_ROOTFS.md).
+ * Never pin a moving "latest" URL.
  */
 const val DEFAULT_ROOTFS_URL: String =
-    "https://github.com/termux/proot-distro/releases/download/v4.34.2/archlinux-aarch64-pd-v4.34.2.tar.xz"
+    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz"
 
 /** SHA-256 (lowercase hex) of the exact asset at [DEFAULT_ROOTFS_URL]. */
 const val PINNED_ROOTFS_SHA256_HEX: String =
-    "dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81"
+    "2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7"
 
 /** Exact byte size of that asset. */
-const val PINNED_ROOTFS_SIZE_BYTES: Long = 163_892_644L
+const val PINNED_ROOTFS_SIZE_BYTES: Long = 273_283_896L
 
 /**
  * Free-space headroom required before an install starts (~2.5 GiB). It must
@@ -93,9 +95,9 @@ data class InstallerConfig(
      */
     val guestProvisioningHook: (suspend (rootfs: File) -> Boolean)? = null,
     /**
-     * Strip the single top-level directory inside the archive (proot-distro
-     * tarballs wrap everything under `archlinux-aarch64/`). Verified in
-     * modules/m1-research/REPORT.md; set false for flat tarballs.
+     * Strip the single top-level directory inside the archive (ArchBox
+     * release tarballs wrap everything under `rootfs-lite/`). Set false
+     * for flat tarballs.
      */
     val stripFirstComponent: Boolean = true,
     /** Download progress is throttled to at most this cadence (plus a final call). */

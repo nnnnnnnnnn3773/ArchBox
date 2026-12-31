@@ -1,80 +1,67 @@
 # Pinned Arch Linux ARM aarch64 rootfs
 
-Researched 2026-12-30. Staging only — nothing here is wired into `app/` yet.
-The three constants below replace the `TODO-PIN.invalid` / empty / `-1`
-placeholders in
-`app/src/main/java/com/archbox/installer/RootfsInstaller.kt` (lines 32–39).
+Primary pin as of 2026-12-31: the ArchBox-built lite rootfs published by
+ArchBox-rootfs CI (release `rootfs-202612310749-lite-arm24`), wired into
+`app/src/main/java/com/archbox/installer/RootfsInstaller.kt`.
+The previous proot-distro v4.34.2 pin is preserved below as superseded
+history; the ThothTerm / official-tarball notes stay as alternatives record.
 
 ## Primary pin (chosen)
 
 | Field | Value |
 |---|---|
-| Asset name | `archlinux-aarch64-pd-v4.34.2.tar.xz` |
-| Download URL (`browser_download_url`) | `https://github.com/termux/proot-distro/releases/download/v4.34.2/archlinux-aarch64-pd-v4.34.2.tar.xz` |
-| Size (bytes) | `163892644` (163.9 MB decimal / 156.3 MiB) |
-| SHA-256 (lowercase hex) | `dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81` |
+| Asset name | `rootfs-lite.tar.xz` |
+| Download URL (`browser_download_url`) | `https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz` |
+| Size (bytes) | `273283896` (273.3 MB decimal / 260.6 MiB) |
+| SHA-256 (lowercase hex) | `2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7` |
 
 ### Exact source of the hash and size
 
-- SHA-256: GitHub's release-asset digest for this asset, as shown on the
-  asset listing `https://github.com/termux/proot-distro/releases/expanded_assets/v4.34.2`,
-  which renders the same `sha256:<digest>` value the REST API returns in each
-  asset's `digest` field. Verbatim excerpt for this asset:
-
-  ```
-  archlinux-aarch64-pd-v4.34.2.tar.xz
-  sha256:dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81
-  156 MB
-  2025-12-21T23:45:22Z
-  ```
-
-  The direct API call was attempted first and is rate-limited from this
-  network, quoted verbatim: `GET https://api.github.com/repos/termux/proot-distro/releases/latest`
-  → `{"message":"API rate limit exceeded for 5.230.5.15. ..."` (HTTP 403).
-  The `expanded_assets` listing above is the fallback source for the digest.
-- Size: `HEAD` on the download URL (following the 302 to GitHub's asset CDN)
-  returned `Content-Length: 163892644`.
+- SHA-256 (two independent sources, required to agree):
+  1. GitHub's release-asset `digest` field (REST API) for this asset on
+     release `rootfs-202612310749-lite-arm24`:
+     `sha256:2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7`.
+  2. The release's own `SHA256SUMS.txt` asset (CI `sha256sum` output):
+     `2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7  rootfs-lite.tar.xz`.
+     Fetched and compared 2026-12-31 — identical.
+- Size: REST API asset `size` = `273283896`, cross-checked the same day
+  with a live `HEAD` on the download URL (following the 302 to GitHub's
+  asset CDN): `Content-Length: 273283896`.
+- Build provenance: ArchBox-rootfs GitHub Actions run `52926044127`
+  (native `ubuntu-24.04-arm`, pacstrap + provision; archive verified in
+  CI to contain `usr/bin/labwc`, `usr/bin/foot`, `usr/bin/weston`).
+  `packages-lite.txt` on the same release lists every installed package.
 - Live re-verification: `verify-pin.ps1` in this directory downloads the
-  asset and compares `Get-FileHash -Algorithm SHA256` against the pin above.
-  Run live on 2026-12-30: downloaded 163,892,644 bytes to `dl\`, printed
-  `PASS: size and SHA-256 match the pin.` (exit 0), actual hash
-  `dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81`.
-  The downloaded copy was deleted after verification; the script
-  re-downloads into `dl\` on each run (skipping the download only when a
-  same-size file is already there).
+  asset and compares `Get-FileHash -Algorithm SHA256` against the pin
+  above (defaults updated to this pin on 2026-12-31).
 
-### Why v4.34.2 and not "latest"
+### Previous pin (superseded 2026-12-31)
 
-- `termux/proot-distro` latest release is `v5.12.0` (2026-12-21), but
-  `releases/expanded_assets/v5.12.0` contains only the auto-generated
-  "Source code (zip/tar.gz)" — no bootstrap `.tar.xz` assets. The same is
-  true for `v4.35.0`, `v4.36.0`, `v4.37.0` and `v4.38.0` (all checked).
-  v4.34.2 is the last asset-bearing release; v5 moved distribution images
-  to OCI/Docker-style images instead of tarball bootstraps.
-- The URL is versioned and immutable (never a `latest` redirect), which is
-  what makes the pinned checksum meaningful — the installer fails closed on
-  any mismatch.
-- Format fit: `RootfsInstaller.extractTarXz` only handles XZ-compressed tar
-  (`XZCompressorInputStream`). This asset is `.tar.xz`; both alternatives
-  below are `.tar.gz` and would need extractor changes first.
-- Provenance: proot-distro's own build script at this tag
-  (`distro-build/archlinux.sh`, `dist_version="2025.09.01"`) builds it from
-  the official `ArchLinuxARM-aarch64-latest.tar.gz`, removes the
-  `linux-aarch64` kernel package (useless under proot), runs
-  `pacman-key --init` / `--populate archlinuxarm`, `pacman -Syu`, and
-  uncomments `DisableSandbox` in `pacman.conf` — i.e. a minimal,
-  proot-oriented Arch Linux ARM userspace, not a bare-metal system image.
+- Asset: `archlinux-aarch64-pd-v4.34.2.tar.xz` from
+  `termux/proot-distro` release `v4.34.2` (last asset-bearing release;
+  v4.35+ and v5.x publish no tarballs), size `163892644`,
+  SHA-256 `dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81`.
+  It served as the device-proven bootstrap while the manual-map loader
+  was developed.
+- Superseded because ArchBox now builds its own image: the lite edition
+  ships the exact `packages.txt` set (base + labwc/foot/weston/mesa/
+  pipewire stack) that the proot-distro bootstrap lacks, from a
+  versioned, immutable tag URL in our own ArchBox-rootfs repo.
+- Format fit (unchanged): `RootfsInstaller.extractTarXz` only handles
+  XZ-compressed tar (`XZCompressorInputStream`); both the old and the
+  current pin are `.tar.xz`. The installer strips the single top-level
+  directory (`rootfs-lite/` here, `archlinux-aarch64/` there).
 
 ## Kotlin snippet (drop into RootfsInstaller.kt, replacing lines 32–39)
 
 ```kotlin
 const val DEFAULT_ROOTFS_URL: String =
-    "https://github.com/termux/proot-distro/releases/download/v4.34.2/archlinux-aarch64-pd-v4.34.2.tar.xz"
+    "https://github.com/nnnnnnnnnn3773/ArchBox-rootfs/releases/download/rootfs-202612310749-lite-arm24/rootfs-lite.tar.xz"
 
 const val PINNED_ROOTFS_SHA256_HEX: String =
-    "dabc2382ddcb725969cf7b9e2f3b102ec862ea6e0294198a30c71e9a4b837f81"
+    "2a91adfcd130b324c6dae1d500d9b3aba1614f11ac0ecb535673eaaadc5df1f7"
 
-const val PINNED_ROOTFS_SIZE_BYTES: Long = 163_892_644L
+const val PINNED_ROOTFS_SIZE_BYTES: Long = 273_283_896L
 ```
 
 ## Fallback URL (documented, not drop-in yet)
@@ -119,24 +106,20 @@ proot bootstrap, and it is also `.tar.gz`.
 
 ### Recommendation
 
-1. Pin the proot-distro v4.34.2 `.tar.xz` asset as primary: versioned, immutable, and the only candidate the installer's existing XZ extractor can consume unchanged.
-2. Its proot-oriented build (kernel package removed, keyring populated, fully upgraded) minimises first-run provisioning work on the phone.
-3. At 163,892,644 bytes it is the smallest download of the three, which matters on mobile data.
-4. Keep ThothTerm's reproducible `.tar.gz` rootfs as the documented fallback, and switch only together with adding a gzip extractor path to the installer.
-5. Do not pin the official ArchLinuxARM `latest.tar.gz`: unversioned, 829 MB, bare-metal-oriented, and its checksum cannot stay valid.
+1. Pin the ArchBox-built lite `.tar.xz` asset as primary (current pin above): versioned immutable tag, exact `packages.txt` package set including the Wayland desktop stack, XZ format consumable by the existing extractor unchanged.
+2. Keep ThothTerm's reproducible `.tar.gz` rootfs as the documented fallback, and switch only together with adding a gzip extractor path to the installer.
+3. Do not pin the official ArchLinuxARM `latest.tar.gz`: unversioned, 829 MB, bare-metal-oriented, and its checksum cannot stay valid.
 
 ## Update procedure
 
-1. Check for a newer asset-bearing proot-distro release:
-   `https://github.com/termux/proot-distro/releases/expanded_assets/<tag>`
-   (or the REST API `.../repos/termux/proot-distro/releases/latest` when not
-   rate-limited). Note v4.35+ and all v5.x checked so far publish no
-   bootstrap assets — if none appear, either stay on v4.34.2 or evaluate
-   the ThothTerm fallback / a v5 OCI-image migration as a deliberate
-   installer change, not a constant bump.
+1. Publish a new ArchBox-rootfs release (GitHub Actions
+   `Build ArchBox rootfs`, native `ubuntu-24.04-arm`); each run creates a
+   new timestamped tag — never reuse or replace a published tag.
 2. For the new asset, record `browser_download_url`, exact size
-   (`HEAD` `Content-Length`), and the GitHub `digest` (`sha256:…`) — all
-   three from the same release asset, never from a `latest` URL.
+   (REST API asset `size`, cross-checked with a live `HEAD`
+   `Content-Length`), and the GitHub `digest` (`sha256:…`), and confirm
+   it equals the release's `SHA256SUMS.txt` line — all from the same
+   release asset, never from a `latest` URL.
 3. Update `DEFAULT_ROOTFS_URL`, `PINNED_ROOTFS_SHA256_HEX` and
    `PINNED_ROOTFS_SIZE_BYTES` in `RootfsInstaller.kt` together, in one commit.
 4. Update the same three hardcoded values (and this file's table) here and
